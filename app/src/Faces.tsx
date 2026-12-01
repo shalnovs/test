@@ -214,6 +214,15 @@ export function Faces() {
                     : 'Проверьте совпадение'}
               </span>
               {name && <strong>{name}</strong>}
+              {typeof face.similarity_percent === 'number' && (
+                <strong
+                  className="face-similarity"
+                  title="Оценка похожести лиц, а не вероятность правильного определения человека"
+                >
+                  Сходство: {face.similarity_percent}%
+                </strong>
+              )}
+              {face.group_reference && <small className="face-similarity">Образец группы</small>}
               <p>{media?.title}</p>
               <small>{media?.date}</small>
               <button className="text-button" onClick={() => photo(face.media_id)}>
@@ -253,6 +262,10 @@ export function Faces() {
           Программа сравнивает лица с вашими отметками. Для автоматической подписи нужны как минимум два
           подтверждённых фото человека. Автоматические отметки становятся примерами только после вашего
           подтверждения.
+          <small className="face-score-note">
+            Процент показывает похожесть на образцы. В группе сравнение идёт с первым лицом; это не
+            вероятность правильного определения человека.
+          </small>
         </p>
       </div>
       {(working || progress) && (

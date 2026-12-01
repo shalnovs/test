@@ -30,9 +30,12 @@ function TreePerson({ data }: NodeProps) {
         <Handle key={'in-' + side} id={'in-' + side} type="target" position={Position[side]} />,
       ])}
       <button
-        className="tree-person"
+        className="tree-person nodrag nopan"
         aria-label={`В центр: ${fullName(p)}`}
-        onClick={() => (data.onFocus as (id: string) => void)(p.id)}
+        onClick={(event) => {
+          event.stopPropagation();
+          (data.onFocus as (id: string) => void)(p.id);
+        }}
       >
         <Avatar p={p} size="sm" />
         <span>
@@ -42,10 +45,13 @@ function TreePerson({ data }: NodeProps) {
         </span>
       </button>
       <button
-        className="tree-open-card icon"
+        className="tree-open-card icon nodrag nopan"
         title="Открыть карточку"
         aria-label={`Карточка: ${fullName(p)}`}
-        onClick={() => person(p.id)}
+        onClick={(event) => {
+          event.stopPropagation();
+          person(p.id);
+        }}
       >
         <ArrowUpRight size={17} />
       </button>
@@ -128,6 +134,7 @@ function Canvas({ root, mode, extended, group, focusTick, onFocus }: Props) {
         edges={edges}
         nodeTypes={nodeTypes}
         onNodesChange={onNodesChange}
+        onNodeClick={(_event, node) => onFocus(node.id)}
         nodesDraggable={false}
         nodesConnectable={false}
         elementsSelectable={false}

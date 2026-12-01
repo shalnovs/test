@@ -70,7 +70,7 @@ it('shows the person selected from their card and photo filter on the home page 
     within(document.querySelector('.overview-person') as HTMLElement).getByRole('heading', { name: 'Борис' }),
   ).toBeTruthy();
   fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: 'Фотоальбом' }));
-  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'a' } });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Все люди' }), { target: { value: 'a' } });
   fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: 'Обзор' }));
   expect(
     within(document.querySelector('.overview-person') as HTMLElement).getByRole('heading', { name: 'Анна' }),

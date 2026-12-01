@@ -12,13 +12,15 @@ use std::{
 };
 use uuid::Uuid;
 use zip::{write::SimpleFileOptions, ZipArchive, ZipWriter};
+mod gedcom;
 pub mod geography;
 mod maintenance;
-mod purge;
+mod media_export;
+mod media_files;
 mod media_import;
+mod purge;
 mod recognition;
 mod relatives;
-mod gedcom;
 
 pub type Result<T> = std::result::Result<T, String>;
 pub type Data = BTreeMap<String, BTreeMap<String, Value>>;
@@ -594,6 +596,9 @@ impl Engine {
             return Err("Размер файла должен быть от 1 байта до 256 МБ".into());
         }
         let hash = digest(&raw);
+        if !s(p, "expected_hash").is_empty() && s(p, "expected_hash") != hash {
+            return Err("Файл изменился после проверки дублей".into());
+        }
         let requested_kind = s(p, "kind");
         if !requested_kind.is_empty() && !["photo", "document"].contains(&requested_kind) {
             return Err("Выберите фотоальбом или документы".into());
@@ -604,21 +609,32 @@ impl Engine {
             "photo"
         };
         let mut d = self.data()?;
-        let duplicates=self.media_matches(&hash)?;
-        if !duplicates.is_empty(){
-            let action=s(p,"duplicate_action");
-            if action.is_empty(){return Ok(json!({"needs_confirmation":true,"duplicates":duplicates}));}
-            let existing=duplicates.iter().find(|m|s(m,"id")==s(p,"duplicate_id")).ok_or("Выбранный дубликат изменился. Повторите проверку.")?;
-            if action=="use"{
-                if maintenance::trashed(existing){return Err("Этот материал находится в корзине. Выберите восстановление или отдельную копию.".into());}
+        let duplicates = self.media_matches(&hash)?;
+        if !duplicates.is_empty() {
+            let action = s(p, "duplicate_action");
+            if action.is_empty() {
+                return Ok(json!({"needs_confirmation":true,"duplicates":duplicates}));
+            }
+            let existing = duplicates
+                .iter()
+                .find(|m| s(m, "id") == s(p, "duplicate_id"))
+                .ok_or("Выбранный дубликат изменился. Повторите проверку.")?;
+            if action == "use" {
+                if maintenance::trashed(existing) {
+                    return Err("Этот материал находится в корзине. Выберите восстановление или отдельную копию.".into());
+                }
                 return Ok(json!({"id":s(existing,"id"),"reused":true}));
             }
-            if action=="restore"{
-                if !maintenance::trashed(existing){return Err("Материал уже восстановлен. Повторите проверку.".into());}
+            if action == "restore" {
+                if !maintenance::trashed(existing) {
+                    return Err("Материал уже восстановлен. Повторите проверку.".into());
+                }
                 self.restore_items(&json!({"kind":"media","ids":[s(existing,"id")]}))?;
                 return Ok(json!({"id":s(existing,"id"),"restored":true}));
             }
-            if action!="copy"{return Err("Подтвердите действие с найденным дубликатом".into());}
+            if action != "copy" {
+                return Err("Подтвердите действие с найденным дубликатом".into());
+            }
         }
         let filename = s(p, "filename");
         let ext = Path::new(filename)
@@ -630,8 +646,10 @@ impl Engine {
             return Err("Некорректное расширение файла".into());
         }
         let rel = format!("media/{hash}.{ext}");
-        let file_path=self.safe_file(&rel)?;
-        if !file_path.exists(){fs::write(file_path, raw).map_err(|e| e.to_string())?;}
+        let file_path = self.safe_file(&rel)?;
+        if !file_path.exists() {
+            fs::write(file_path, raw).map_err(|e| e.to_string())?;
+        }
         let mut thumb = String::new();
         if let Some(t) = p.get("thumbnail").and_then(Value::as_str) {
             if !t.is_empty() {
@@ -640,8 +658,10 @@ impl Engine {
                     return Err("Слишком большая миниатюра".into());
                 }
                 thumb = format!("thumbs/{hash}.jpg");
-                let thumb_path=self.safe_file(&thumb)?;
-                if !thumb_path.exists(){fs::write(thumb_path, bytes).map_err(|e| e.to_string())?;}
+                let thumb_path = self.safe_file(&thumb)?;
+                if !thumb_path.exists() {
+                    fs::write(thumb_path, bytes).map_err(|e| e.to_string())?;
+                }
             }
         }
         let mid = id();
@@ -1224,9 +1244,17 @@ impl Engine {
                     if let Some(field) = related_field {
                         let old = local.get(field).unwrap_or(&Value::Null);
                         let received = incoming.get(field).unwrap_or(&Value::Null);
-                        if blank(old) || old == received || (!baseline.is_null() && baseline.get(field) == Some(old)) ||
-                            resolutions.get(format!("{iid}:{field}")).and_then(Value::as_str) == Some("incoming") {
-                            if !blank(v) || old != received { updated[k] = v.clone(); }
+                        if blank(old)
+                            || old == received
+                            || (!baseline.is_null() && baseline.get(field) == Some(old))
+                            || resolutions
+                                .get(format!("{iid}:{field}"))
+                                .and_then(Value::as_str)
+                                == Some("incoming")
+                        {
+                            if !blank(v) || old != received {
+                                updated[k] = v.clone();
+                            }
                         }
                         continue;
                     }
@@ -1485,8 +1513,11 @@ impl Engine {
         let manifest_path = self.safe_file(&manifest_file)?;
         let manifest_existed = manifest_path.exists();
         fs::write(&manifest_path, &manifest).map_err(|e| e.to_string())?;
-        if let Err(error) = self.commit(&d, &format!("Объединение ветки: {}", package.title)) {
-            if !manifest_existed { let _ = fs::remove_file(manifest_path); }
+        if let Err(error) = self.commit(&d, &format!("Объединение ветки: {}", package.title))
+        {
+            if !manifest_existed {
+                let _ = fs::remove_file(manifest_path);
+            }
             return Err(error);
         }
         Ok(json!({"added":added,"matched":matched,"conflicts":conflicts}))
@@ -1564,6 +1595,11 @@ impl Engine {
             "undo" => self.undo(s(&p, "id")),
             "add_media" => self.add_media(&p),
             "check_media" => self.check_media(&p),
+            "scan_media_folder" => self.scan_media_folder(&p),
+            "preview_media_batch" => self.preview_media_batch(&p),
+            "import_preview_image" => self.import_preview_image(&p),
+            "import_media_batch" => self.import_media_batch(&p),
+            "export_media_folder" => self.export_media_folder(&p),
             "merge_people" => self.merge_people(&p),
             "switch_library" => {
                 let path = s(&p, "path");

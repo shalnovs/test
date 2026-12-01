@@ -84,6 +84,13 @@ fn distance(a: &Face, b: &Face) -> f64 {
         .sum::<f64>()
         .sqrt()
 }
+fn with_similarity(value: &mut Value, distance: f64) {
+    if distance.is_finite() && distance >= 0.0 {
+        value["distance"] = json!(distance);
+        value["similarity_percent"] =
+            json!(((1.0 - distance).clamp(0.0, 1.0) * 100.0).round() as u32);
+    }
+}
 fn rank(face: &Face, all: &[Face]) -> Vec<(String, f64, usize)> {
     let mut by_person: BTreeMap<String, BTreeMap<String, f64>> = BTreeMap::new();
     for sample in all
@@ -186,6 +193,11 @@ impl Engine {
                 if target == face.person {
                     let mut v = face.public();
                     v["known"] = json!(true);
+                    if let Some((_, distance, _)) =
+                        rank(face, &faces).iter().find(|(id, _, _)| id == target)
+                    {
+                        with_similarity(&mut v, *distance);
+                    }
                     found.push(v);
                 }
                 continue;
@@ -196,6 +208,7 @@ impl Engine {
                 let mut v = face.public();
                 v["suggested_person_id"] = json!(ranks[0].0);
                 v["strong"] = json!(true);
+                with_similarity(&mut v, ranks[0].1);
                 automatic.push(v);
             }
             if let Some(match_) = ranks
@@ -203,7 +216,7 @@ impl Engine {
                 .find(|(pid, dist, _)| pid == target && *dist <= threshold)
             {
                 let mut v = face.public();
-                v["distance"] = json!(match_.1);
+                with_similarity(&mut v, match_.1);
                 v["strong"] = json!(strong && ranks[0].0 == target);
                 v["known"] = json!(false);
                 found.push(v);
@@ -225,8 +238,25 @@ impl Engine {
             }
             groups.sort_by_key(|g| std::cmp::Reverse(g.len()));
         }
+        let groups: Vec<Vec<Value>> = groups
+            .into_iter()
+            .map(|group| {
+                group
+                    .iter()
+                    .enumerate()
+                    .map(|(index, face)| {
+                        let mut v = face.public();
+                        v["group_reference"] = json!(index == 0);
+                        if index > 0 {
+                            with_similarity(&mut v, distance(face, group[0]));
+                        }
+                        v
+                    })
+                    .collect()
+            })
+            .collect();
         Ok(
-            json!({"faces":found,"automatic":automatic,"groups":groups.into_iter().map(|g|g.into_iter().map(Face::public).collect::<Vec<_>>()).collect::<Vec<_>>(),"people":people.into_iter().map(|(id,photos)|json!({"id":id,"examples":photos.len()})).collect::<Vec<_>>(),"indexed_faces":faces.len(),"indexed_photos":faces.iter().map(|f|&f.media).collect::<BTreeSet<_>>().len()}),
+            json!({"faces":found,"automatic":automatic,"groups":groups,"people":people.into_iter().map(|(id,photos)|json!({"id":id,"examples":photos.len()})).collect::<Vec<_>>(),"indexed_faces":faces.len(),"indexed_photos":faces.iter().map(|f|&f.media).collect::<BTreeSet<_>>().len()}),
         )
     }
     pub(super) fn face_tag_batch(&mut self, p: &Value) -> Result<Value> {

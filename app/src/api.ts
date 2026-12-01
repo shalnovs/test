@@ -99,6 +99,36 @@ export async function chooseLibrary(): Promise<string | null> {
   }
   return window.prompt('Путь к папке архива');
 }
+export function isDesktop() {
+  return isTauri();
+}
+export async function chooseDirectory(title: string): Promise<string | null> {
+  if (isTauri()) {
+    const { open } = await import('@tauri-apps/plugin-dialog');
+    const value = await open({ directory: true, multiple: false, title });
+    return typeof value === 'string' ? value : null;
+  }
+  return window.prompt(title);
+}
+export async function chooseMediaFiles(documents = false): Promise<string[] | null> {
+  if (!isTauri()) return null;
+  const { open } = await import('@tauri-apps/plugin-dialog');
+  const value = await open({
+    multiple: true,
+    title: documents ? 'Выберите документы' : 'Выберите фотографии',
+    ...(documents
+      ? {}
+      : {
+          filters: [
+            {
+              name: 'Фотографии',
+              extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'tif', 'tiff', 'heic', 'heif', 'avif'],
+            },
+          ],
+        }),
+  });
+  return Array.isArray(value) ? value : typeof value === 'string' ? [value] : null;
+}
 export async function openUrl(url: string) {
   if (!/^https?:\/\//i.test(url)) throw new Error('Поддерживаются ссылки http и https');
   if (isTauri()) {

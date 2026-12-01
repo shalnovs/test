@@ -13,6 +13,9 @@ import {
   MousePointer2,
   CalendarDays,
   MapPin,
+  ZoomIn,
+  ZoomOut,
+  CheckCircle2,
 } from 'lucide-react';
 import { PersonSearch } from './PersonSearch';
 import { TrashDialog } from './ArchiveCleanup';
@@ -27,6 +30,8 @@ import { MapCanvas } from './FamilyMap';
 import { eventPoint } from './placeData';
 import { dateSpan } from './eventDates';
 import { mediaSpan, spanValue, mediaDateLabel, dateSelection, placeSelection } from './materials';
+import { usePhotoZoom } from './usePhotoZoom';
+import './photoUpdates.css';
 
 export function PhotoViewer({ id, onClose }: { id: string; onClose: () => void }) {
   const { archive, run, person, busy, notify, browse, selectPerson } = useArchive();
@@ -51,6 +56,7 @@ export function PhotoViewer({ id, onClose }: { id: string; onClose: () => void }
   const [suggestion, setSuggestion] = useState<Rect | null>(null);
   const [detectionNote, setDetectionNote] = useState('');
   const stage = useRef<HTMLDivElement>(null);
+  const viewport = useRef<HTMLDivElement>(null);
   const image = useRef<HTMLImageElement | null>(null);
   const start = useRef<Point | null>(null);
   const previousRect = useRef<Rect | null>(null);
@@ -64,6 +70,7 @@ export function PhotoViewer({ id, onClose }: { id: string; onClose: () => void }
     };
   }, []);
   const locked = busy || detecting || isSaving;
+  const zoom = usePhotoZoom(viewport, image, ready, locked, drawing, mark);
   const reset = () => {
     setRect(null);
     setSelected('');
@@ -102,6 +109,7 @@ export function PhotoViewer({ id, onClose }: { id: string; onClose: () => void }
     setPid(tag.person_id || '');
     setLabel(tag.label || '');
     setRect(validRect(tag) ? { x: tag.x, y: tag.y, w: tag.w, h: tag.h } : null);
+    if (validRect(tag)) zoom.focus(tag as Item & Rect);
   };
   const position = (e: PointerEvent): Point => {
     const r = stage.current!.getBoundingClientRect();
@@ -325,117 +333,171 @@ export function PhotoViewer({ id, onClose }: { id: string; onClose: () => void }
             </div>
           )}
           {isImage ? (
-            <div className={'image-workspace ' + (mark ? 'marking' : 'viewing')}>
+            <>
+              <div className="photo-zoom-controls" role="group" aria-label="Масштаб фотографии">
+                <button
+                  type="button"
+                  aria-label="Уменьшить фото"
+                  disabled={!ready || locked || drawing || zoom.zoom <= 1}
+                  onClick={() => zoom.change(zoom.zoom / 1.25)}
+                >
+                  <ZoomOut size={17} />
+                </button>
+                <button
+                  type="button"
+                  title="Показать фотографию целиком"
+                  disabled={!ready || locked || drawing}
+                  onClick={() => zoom.change(1)}
+                >
+                  {Math.round(zoom.zoom * 100)}%
+                </button>
+                <button
+                  type="button"
+                  aria-label="Увеличить фото"
+                  disabled={!ready || locked || drawing || zoom.zoom >= 8}
+                  onClick={() => zoom.change(zoom.zoom * 1.25)}
+                >
+                  <ZoomIn size={17} />
+                </button>
+                <small>Колесо — масштаб · Alt + перетаскивание — перемещение</small>
+              </div>
               <div
-                className={`image-stage ${!mark && highlighted && tags.some((t) => t.id === highlighted && validRect(t)) ? 'spotlight-active' : ''}`}
-                ref={stage}
-                onPointerDown={down}
-                onPointerMove={move}
-                onPointerUp={up}
-                onPointerCancel={cancelPointer}
+                className={'image-workspace photo-viewport ' + (mark ? 'marking' : 'viewing')}
+                ref={viewport}
+                onPointerDownCapture={zoom.down}
+                onPointerMoveCapture={zoom.move}
+                onPointerUpCapture={zoom.up}
+                onPointerCancelCapture={zoom.up}
+                onClickCapture={zoom.click}
               >
-                <MediaImage
-                  id={id}
-                  thumb={false}
-                  alt={m.title}
-                  onLoad={(e) => {
-                    image.current = e.currentTarget;
-                    setReady(true);
-                  }}
-                />
-                {ready && (
-                  <PhotoHotspots
-                    tags={tags}
-                    people={archive.data.people}
-                    editing={mark}
-                    selected={selected}
-                    highlighted={!mark ? highlighted : ''}
-                    pulse={highlightPulse}
-                    onSelect={(t) =>
-                      mark
-                        ? selectTag(t)
-                        : t.person_id
-                          ? openPerson(t.person_id)
-                          : notify(t.label || 'Человек пока неизвестен')
+                <div
+                  className="photo-pan-surface"
+                  style={
+                    zoom.size
+                      ? {
+                          width: `max(100%, ${zoom.size.width * zoom.zoom}px)`,
+                          height: `max(100%, ${zoom.size.height * zoom.zoom}px)`,
+                        }
+                      : undefined
+                  }
+                >
+                  <div
+                    className={`image-stage zoom-image-stage ${!mark && highlighted && tags.some((t) => t.id === highlighted && validRect(t)) ? 'spotlight-active' : ''}`}
+                    style={
+                      zoom.size
+                        ? { width: zoom.size.width * zoom.zoom, height: zoom.size.height * zoom.zoom }
+                        : undefined
                     }
-                  />
-                )}
-                {mark &&
-                  suggestions.map((r, index) => (
-                    <button
-                      key={index}
-                      className="face-tag suggested"
-                      style={rectStyle(r)}
-                      aria-label={`Найденное лицо ${index + 1}`}
-                      disabled={locked}
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={() => {
-                        if (!canLeave()) return;
-                        reset();
-                        setSuggestion(r);
-                        setRect(r);
-                        setPending(true);
+                    ref={stage}
+                    onPointerDown={down}
+                    onPointerMove={move}
+                    onPointerUp={up}
+                    onPointerCancel={cancelPointer}
+                  >
+                    <MediaImage
+                      id={id}
+                      thumb={false}
+                      alt={m.title}
+                      onLoad={(e) => {
+                        image.current = e.currentTarget;
+                        setReady(true);
                       }}
-                    >
-                      <span>Выбрать человека</span>
-                    </button>
-                  ))}
-                {mark && rect && <div className="face-tag draft" style={rectStyle(rect)} />}
-                {mark && rect && !drawing && (
-                  <TagPopover rect={rect} stage={stage.current}>
-                    <div className="tag-popover-title">
-                      {selected ? 'Уточнить отметку' : 'Кто на фотографии?'}
-                    </div>
-                    <PersonSearch
-                      value={pid}
-                      disabled={locked}
-                      onChange={(value) => {
-                        setPid(value);
-                        setPending(true);
-                      }}
-                      empty="Человек пока неизвестен"
                     />
-                    {!pid && (
-                      <input
-                        aria-label="Подпись неизвестного человека"
-                        placeholder="Подпись (необязательно)"
-                        value={label}
-                        disabled={locked}
-                        onChange={(e) => {
-                          setLabel(e.target.value);
-                          setPending(true);
-                        }}
+                    {ready && (
+                      <PhotoHotspots
+                        tags={tags}
+                        people={archive.data.people}
+                        editing={mark}
+                        selected={selected}
+                        highlighted={!mark ? highlighted : ''}
+                        pulse={highlightPulse}
+                        onSelect={(t) =>
+                          mark
+                            ? selectTag(t)
+                            : t.person_id
+                              ? openPerson(t.person_id)
+                              : notify(t.label || 'Человек пока неизвестен')
+                        }
                       />
                     )}
-                    <div className="tag-popover-actions">
-                      <small>{pid ? 'Сохранить выбранного человека' : 'Можно сохранить без имени'}</small>
-                      <button
-                        className="icon-button primary"
-                        title="Сохранить отметку"
-                        aria-label="Сохранить отметку"
-                        disabled={locked}
-                        onClick={() => save(rect)}
-                      >
-                        <Check size={18} />
-                      </button>
-                      <button
-                        className="icon-button"
-                        title="Отменить отметку"
-                        aria-label="Отменить отметку"
-                        disabled={locked}
-                        onClick={() => {
-                          if (suggestion)
-                            setSuggestions((current) => current.filter((r) => r !== suggestion));
-                          reset();
-                        }}
-                      >
-                        <X size={18} />
-                      </button>
-                    </div>
-                  </TagPopover>
-                )}
+                    {mark &&
+                      suggestions.map((r, index) => (
+                        <button
+                          key={index}
+                          className="face-tag suggested"
+                          style={rectStyle(r)}
+                          aria-label={`Найденное лицо ${index + 1}`}
+                          disabled={locked}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={() => {
+                            if (!canLeave()) return;
+                            reset();
+                            setSuggestion(r);
+                            setRect(r);
+                            setPending(true);
+                          }}
+                        >
+                          <span>Выбрать человека</span>
+                        </button>
+                      ))}
+                    {mark && rect && <div className="face-tag draft" style={rectStyle(rect)} />}
+                    {mark && rect && !drawing && (
+                      <TagPopover rect={rect} stage={stage.current} viewport={viewport.current}>
+                        <div className="tag-popover-title">
+                          {selected ? 'Уточнить отметку' : 'Кто на фотографии?'}
+                        </div>
+                        <PersonSearch
+                          value={pid}
+                          disabled={locked}
+                          onChange={(value) => {
+                            setPid(value);
+                            setPending(true);
+                          }}
+                          empty="Человек пока неизвестен"
+                        />
+                        {!pid && (
+                          <input
+                            aria-label="Подпись неизвестного человека"
+                            placeholder="Подпись (необязательно)"
+                            value={label}
+                            disabled={locked}
+                            onChange={(e) => {
+                              setLabel(e.target.value);
+                              setPending(true);
+                            }}
+                          />
+                        )}
+                        <div className="tag-popover-actions">
+                          <small>{pid ? 'Сохранить выбранного человека' : 'Можно сохранить без имени'}</small>
+                          <button
+                            className="icon-button primary"
+                            title="Сохранить отметку"
+                            aria-label="Сохранить отметку"
+                            disabled={locked}
+                            onClick={() => save(rect)}
+                          >
+                            <Check size={18} />
+                          </button>
+                          <button
+                            className="icon-button"
+                            title="Отменить отметку"
+                            aria-label="Отменить отметку"
+                            disabled={locked}
+                            onClick={() => {
+                              if (suggestion)
+                                setSuggestions((current) => current.filter((r) => r !== suggestion));
+                              reset();
+                            }}
+                          >
+                            <X size={18} />
+                          </button>
+                        </div>
+                      </TagPopover>
+                    )}
+                  </div>
+                </div>
               </div>
-            </div>
+            </>
           ) : (
             <Empty
               action={
@@ -500,65 +562,78 @@ export function PhotoViewer({ id, onClose }: { id: string; onClose: () => void }
             <h3>Кто на фотографии</h3>
             <span className="count">{tags.length}</span>
           </div>
-          {tags.map((t) => (
-            <div key={t.id} className={`photo-tag-row ${highlighted === t.id && !mark ? 'active' : ''}`}>
-              <button
-                className="tag-person"
-                aria-pressed={!mark && highlighted === t.id}
-                onClick={() => {
-                  if (mark) selectTag(t);
-                  else {
-                    setHighlighted(t.id);
-                    if (t.person_id) selectPerson?.(t.person_id);
-                    setHighlightPulse((n) => n + 1);
-                    stage.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-                  }
-                }}
+          <p className="photo-mark-summary">
+            С рамкой: {tags.filter(validRect).length} · Без рамки: {tags.filter((t) => !validRect(t)).length}
+          </p>
+          {[...tags]
+            .sort((a, b) => (mark ? Number(validRect(a)) - Number(validRect(b)) : 0))
+            .map((t) => (
+              <div
+                key={t.id}
+                className={`photo-tag-row ${validRect(t) ? 'framed' : 'unframed'} ${(mark ? selected : highlighted) === t.id ? 'active' : ''}`}
               >
-                {t.person_id
-                  ? fullName(archive.data.people.find((p) => p.id === t.person_id))
-                  : t.label || 'Неизвестный человек'}
-                <small>{!validRect(t) ? 'Без рамки' : t.comment || 'Отмечен на фото'}</small>
-              </button>
-              {!mark && t.person_id && (
                 <button
-                  className="icon-button"
-                  title="Открыть карточку"
-                  aria-label={`Открыть карточку: ${fullName(archive.data.people.find((p) => p.id === t.person_id))}`}
-                  onClick={() => openPerson(t.person_id)}
+                  className="tag-person"
+                  aria-pressed={!mark && highlighted === t.id}
+                  onClick={() => {
+                    if (mark) selectTag(t);
+                    else {
+                      setHighlighted(t.id);
+                      if (t.person_id) selectPerson?.(t.person_id);
+                      setHighlightPulse((n) => n + 1);
+                      if (validRect(t)) zoom.focus(t as Item & Rect);
+                      viewport.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                    }
+                  }}
                 >
-                  <ArrowUpRight size={15} />
+                  {t.person_id
+                    ? fullName(archive.data.people.find((p) => p.id === t.person_id))
+                    : t.label || 'Неизвестный человек'}
+                  <small className="photo-mark-state">
+                    {validRect(t) ? <CheckCircle2 size={13} /> : <ScanFace size={13} />}{' '}
+                    {validRect(t) ? 'Отмечен рамкой' : 'Не выделен на фото'}
+                  </small>
+                  {t.comment && <small>{t.comment}</small>}
                 </button>
-              )}
-              {mark && (
-                <>
+                {!mark && t.person_id && (
                   <button
-                    title="Задать рамку"
-                    aria-label={`Задать рамку: ${t.label || 'человек'}`}
                     className="icon-button"
-                    disabled={locked}
-                    onClick={() => selectTag(t)}
+                    title="Открыть карточку"
+                    aria-label={`Открыть карточку: ${fullName(archive.data.people.find((p) => p.id === t.person_id))}`}
+                    onClick={() => openPerson(t.person_id)}
                   >
-                    <ScanFace size={16} />
+                    <ArrowUpRight size={15} />
                   </button>
-                  <button
-                    title="Удалить отметку"
-                    aria-label={`Удалить отметку: ${t.label || 'человек'}`}
-                    className="icon-button danger-on-hover"
-                    disabled={locked}
-                    onClick={() => {
-                      if (canLeave()) {
-                        reset();
-                        void run(() => api('remove', { kind: 'tags', id: t.id }), 'Отметка удалена');
-                      }
-                    }}
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </>
-              )}
-            </div>
-          ))}
+                )}
+                {mark && (
+                  <>
+                    <button
+                      title="Задать рамку"
+                      aria-label={`Задать рамку: ${t.label || 'человек'}`}
+                      className="icon-button"
+                      disabled={locked}
+                      onClick={() => selectTag(t)}
+                    >
+                      <ScanFace size={16} />
+                    </button>
+                    <button
+                      title="Удалить отметку"
+                      aria-label={`Удалить отметку: ${t.label || 'человек'}`}
+                      className="icon-button danger-on-hover"
+                      disabled={locked}
+                      onClick={() => {
+                        if (canLeave()) {
+                          reset();
+                          void run(() => api('remove', { kind: 'tags', id: t.id }), 'Отметка удалена');
+                        }
+                      }}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </>
+                )}
+              </div>
+            ))}
           {!tags.length && <p className="muted">Пока никто не отмечен.</p>}
           {mark && !rect && workflow === 'known' && (
             <div className="tag-form">
@@ -638,10 +713,12 @@ export function PhotoViewer({ id, onClose }: { id: string; onClose: () => void }
 function TagPopover({
   rect,
   stage,
+  viewport,
   children,
 }: {
   rect: Rect;
   stage: HTMLDivElement | null;
+  viewport: HTMLDivElement | null;
   children: React.ReactNode;
 }) {
   const popup = useRef<HTMLDivElement>(null);
@@ -667,14 +744,27 @@ function TagPopover({
         y = (rect.y + rect.h) * height + 10;
         if (y + ph > height && rect.y * height > ph + 10) y = rect.y * height - ph - 10;
       }
-      setPosition({ left: x, top: Math.max(0, Math.min(y, Math.max(height - ph, 0))) });
+      const stageRect = stage.getBoundingClientRect(),
+        areaRect = viewport?.getBoundingClientRect();
+      const minX = areaRect?.width ? Math.max(0, areaRect.left - stageRect.left) : 0;
+      const minY = areaRect?.height ? Math.max(0, areaRect.top - stageRect.top) : 0;
+      const maxX = areaRect?.width ? Math.min(width, areaRect.right - stageRect.left) : width;
+      const maxY = areaRect?.height ? Math.min(height, areaRect.bottom - stageRect.top) : height;
+      setPosition({
+        left: Math.max(minX, Math.min(x, Math.max(minX, maxX - pw))),
+        top: Math.max(minY, Math.min(y, Math.max(minY, maxY - ph))),
+      });
     };
     place();
     const observer = new ResizeObserver(place);
     observer.observe(stage);
     observer.observe(popup.current);
-    return () => observer.disconnect();
-  }, [stage, rect]);
+    viewport?.addEventListener('scroll', place);
+    return () => {
+      observer.disconnect();
+      viewport?.removeEventListener('scroll', place);
+    };
+  }, [stage, rect, viewport]);
   return (
     <div
       className="tag-popover"

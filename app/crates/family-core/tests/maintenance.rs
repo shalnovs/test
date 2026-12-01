@@ -404,10 +404,49 @@ fn face_groups_include_single_unidentified_faces_and_reviewing_them_is_read_only
     indexed(&mut e, "b", 0.01);
     indexed(&mut e, "single", 1.4);
     let before = load(&mut e);
-    let result = e.call("face_matches", json!({"version":"test-v1","groups":true})).unwrap();
+    let result = e
+        .call("face_matches", json!({"version":"test-v1","groups":true}))
+        .unwrap();
     let groups = result["groups"].as_array().unwrap();
     assert_eq!(groups.len(), 2);
     assert_eq!(groups[0].as_array().unwrap().len(), 2);
+    assert_eq!(groups[0][0]["group_reference"], true);
+    assert!(groups[0][0]["similarity_percent"].is_null());
+    assert_eq!(groups[0][1]["similarity_percent"], 99.0);
     assert_eq!(groups[1][0]["media_id"], "single");
     assert_eq!(before, load(&mut e));
+}
+
+#[test]
+fn similarity_scores_are_distinct_from_manual_identity_and_follow_independent_references() {
+    let (_d, mut e) = engine();
+    person(&mut e, "p");
+    indexed(&mut e, "a", 0.0);
+    tag(&mut e, "ta", "a", "p");
+    let result = e
+        .call("face_matches", json!({"version":"test-v1","person_id":"p"}))
+        .unwrap();
+    assert!(result["faces"][0]["similarity_percent"].is_null());
+    indexed(&mut e, "b", 0.02);
+    tag(&mut e, "tb", "b", "p");
+    indexed(&mut e, "c", 0.10);
+    indexed(&mut e, "d", 0.30);
+    let result = e
+        .call("face_matches", json!({"version":"test-v1","person_id":"p"}))
+        .unwrap();
+    let faces = result["faces"].as_array().unwrap();
+    let score = |id: &str| {
+        faces.iter().find(|f| f["media_id"] == id).unwrap()["similarity_percent"]
+            .as_f64()
+            .unwrap()
+    };
+    assert!(score("c") > score("d"));
+    assert!(faces
+        .iter()
+        .all(|f| (0.0..=100.0).contains(&f["similarity_percent"].as_f64().unwrap())));
+    assert!(result["automatic"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|f| f["similarity_percent"].is_number()));
 }

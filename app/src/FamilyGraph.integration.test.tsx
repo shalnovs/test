@@ -3,6 +3,7 @@ import { StrictMode, Profiler } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AppContext } from './context';
+import userEvent from '@testing-library/user-event';
 import type { Archive } from './api';
 import { Tree } from './Tree';
 // Use the real React Flow renderer and store. Only browser measurements are supplied by this test.
@@ -212,6 +213,22 @@ it('switches real graph and tree renderers without losing focus, filters, people
   again.unmount();
   setup({ ...archive, tree_id: 'another-archive' });
   expect(screen.getByRole('button', { name: 'Граф' }).getAttribute('aria-pressed')).toBe('true');
+});
+
+it('accepts single pointer clicks on a stationary tree person and the separate card link', async () => {
+  const view = setup();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Дерево' }));
+  await measure();
+  const node = view.container.querySelector<HTMLElement>('[data-id=father]')!;
+  expect(node.style.pointerEvents).not.toBe('none');
+  await user.click(screen.getByRole('button', { name: 'В центр: Иван' }));
+  await measure();
+  expect(view.container.querySelector('[data-id=father] .tree-person-node.focus')).toBeTruthy();
+  expect(person).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Карточка: Анна' }));
+  expect(person).toHaveBeenCalledExactlyOnceWith('child');
+  expect(view.container.querySelector('[data-id=father] .tree-person-node.focus')).toBeTruthy();
 });
 
 it('shows the connecting parent in tree mode and preserves the siblings filter when switching back to graph', async () => {

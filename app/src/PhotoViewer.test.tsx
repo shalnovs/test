@@ -112,6 +112,60 @@ afterEach(() => {
 });
 
 describe('photo annotation', () => {
+  it('distinguishes unframed associations from marked people and places them first in annotation mode', async () => {
+    const stage = await prepare([
+      { id: 'marked', media_id: 'm1', person_id: 'p1', x: 0.1, y: 0.1, w: 0.2, h: 0.2 },
+      { id: 'unmarked', media_id: 'm1', person_id: 'p2', x: null },
+    ]);
+    const rows = Array.from(document.querySelectorAll('.photo-tag-row'));
+    expect(rows[0].classList.contains('unframed')).toBe(true);
+    expect(rows[0].textContent).toContain('Не выделен на фото');
+    expect(rows[1].textContent).toContain('Отмечен рамкой');
+    fireEvent.click(rows[0].querySelector('.tag-person')!);
+    drag(stage);
+    await waitFor(() => expect(api).toHaveBeenCalledOnce());
+    expect(vi.mocked(api).mock.calls[0][1]?.record).toMatchObject({
+      id: 'unmarked',
+      person_id: 'p2',
+      x: 0.1,
+      y: 0.1,
+    });
+  });
+  it('zooms with the wheel in annotation mode and keeps new marks in normalized image coordinates', async () => {
+    const view = setup();
+    const img = await screen.findByAltText('Тестовое фото');
+    const area = view.container.querySelector('.photo-viewport') as HTMLDivElement;
+    Object.defineProperties(area, { clientWidth: { value: 500 }, clientHeight: { value: 400 } });
+    Object.defineProperties(img, { naturalWidth: { value: 1000 }, naturalHeight: { value: 800 } });
+    fireEvent.load(img);
+    fireEvent.click(screen.getByRole('button', { name: 'Разметка' }));
+    fireEvent.click(screen.getByRole('button', { name: /Сначала человек/ }));
+    choosePerson('Выбрать до выделения', 'Ан', /Тестовая Анна/);
+    fireEvent.wheel(area, { deltaY: -Math.log(2) / 0.0015, clientX: 250, clientY: 200 });
+    expect(screen.getByRole('button', { name: '200%' })).toBeTruthy();
+    expect(api).not.toHaveBeenCalled();
+    const stage = view.container.querySelector('.image-stage') as HTMLDivElement;
+    expect(stage.style.width).toBe('1000px');
+    expect(stage.style.height).toBe('800px');
+    stage.getBoundingClientRect = () => ({
+      x: -250,
+      y: -200,
+      left: -250,
+      top: -200,
+      width: 1000,
+      height: 800,
+      right: 750,
+      bottom: 600,
+      toJSON: () => ({}),
+    });
+    drag(stage);
+    await waitFor(() => expect(api).toHaveBeenCalledOnce());
+    const r = vi.mocked(api).mock.calls[0][1]?.record;
+    expect(r.x).toBeCloseTo(0.3);
+    expect(r.y).toBeCloseTo(0.3);
+    expect(r.w).toBeCloseTo(0.1);
+    expect(r.h).toBeCloseTo(0.15);
+  });
   it('automatically saves a known person once, retaining an existing unframed tag', async () => {
     const stage = await prepare([
       { id: 'tag1', media_id: 'm1', person_id: 'p1', comment: 'Existing source', x: null },

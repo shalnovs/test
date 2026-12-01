@@ -27,6 +27,7 @@ impl Engine {
         if raw.is_empty() || raw.len() > 256 * 1024 * 1024 {
             return Err("Размер файла должен быть от 1 байта до 256 МБ".into());
         }
-        Ok(json!({"duplicates":self.media_matches(&digest(&raw))?}))
+        let hash = digest(&raw);
+        Ok(json!({"duplicates":self.media_matches(&hash)?,"sha256":hash}))
     }
 }

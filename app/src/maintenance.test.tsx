@@ -175,8 +175,8 @@ it('groups close photo fingerprints but separates different aspects and distant 
 });
 it('keeps a face group selected while choosing its person and submits only selected faces', async () => {
   const faces = [
-    { id: 'm:f1', media_id: 'm', x: 0.1, y: 0.1, w: 0.2, h: 0.2 },
-    { id: 'm:f2', media_id: 'm', x: 0.6, y: 0.1, w: 0.2, h: 0.2 },
+    { id: 'm:f1', media_id: 'm', x: 0.1, y: 0.1, w: 0.2, h: 0.2, group_reference: true },
+    { id: 'm:f2', media_id: 'm', x: 0.6, y: 0.1, w: 0.2, h: 0.2, similarity_percent: 87 },
   ];
   vi.mocked(api).mockImplementation(async (op) =>
     op === 'face_matches'
@@ -190,7 +190,13 @@ it('keeps a face group selected while choosing its person and submits only selec
   fireEvent.click(screen.getByRole('button', { name: 'Группы похожих лиц' }));
   fireEvent.click(await screen.findByRole('button', { name: /Просмотреть группу 1/ }));
   expect(screen.getByRole('dialog', { name: /Группа 1/ })).toBeTruthy();
-  expect(screen.getAllByRole('button', { name: 'Выбрать лицо на фото: Фото семьи' }).every(b => b.getAttribute('aria-pressed') === 'true')).toBe(true);
+  expect(screen.getByText('Сходство: 87%')).toBeTruthy();
+  expect(screen.getByText('Образец группы')).toBeTruthy();
+  expect(
+    screen
+      .getAllByRole('button', { name: 'Выбрать лицо на фото: Фото семьи' })
+      .every((b) => b.getAttribute('aria-pressed') === 'true'),
+  ).toBe(true);
   const choice = screen.getByRole('combobox', { name: 'Кто в выбранной группе' });
   fireEvent.focus(choice);
   fireEvent.change(choice, { target: { value: 'Сид Ив' } });
@@ -226,6 +232,7 @@ it('automatic marking is a separate explicit action, not a side effect of viewin
               w: 0.2,
               h: 0.2,
               strong: true,
+              similarity_percent: 92,
             },
           ],
           groups: [],
@@ -237,6 +244,7 @@ it('automatic marking is a separate explicit action, not a side effect of viewin
   );
   setup(<Faces />);
   fireEvent.click(await screen.findByRole('button', { name: 'Автоматические предложения · 1' }));
+  expect(screen.getByText('Сходство: 92%')).toBeTruthy();
   expect(vi.mocked(api).mock.calls.some(([op]) => op === 'face_tag_batch')).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: 'Автоотметить уверенные (1)' }));
   await waitFor(() =>
