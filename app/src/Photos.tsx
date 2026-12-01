@@ -23,7 +23,9 @@ export function Photos({ documents = false }: { documents?: boolean }) {
   const { importPaths, importFiles, progress, duplicateDialog } = useBatchMediaImport();
   const [folder, setFolder] = useState('');
   const [exportIds, setExportIds] = useState<string[] | null>(null);
+  const [exportMode, setExportMode] = useState<'captioned' | 'originals'>('captioned');
   const [exported, setExported] = useState('');
+  const [exportedMode, setExportedMode] = useState<'captioned' | 'originals'>('captioned');
   const [report, setReport] = useState<{ message: string; details: string[] } | null>(null);
   const [q, setQ] = useState('');
   const [pid, setPid] = useState('');
@@ -130,11 +132,17 @@ export function Photos({ documents = false }: { documents?: boolean }) {
     });
     if (!path) return;
     const result = await run(() =>
-      api<{ path: string; count: number }>('export_media_folder', { tree_id: archive.tree_id, ids, path }),
+      api<{ path: string; count: number }>('export_media_folder', {
+        tree_id: archive.tree_id,
+        ids,
+        path,
+        mode: exportMode,
+      }),
     );
     if (result) {
       setExportIds(null);
       setExported(result.path);
+      setExportedMode(exportMode);
       notify(`Выгружено фотографий: ${result.count}`);
     }
   };
@@ -220,9 +228,15 @@ export function Photos({ documents = false }: { documents?: boolean }) {
       {exported && (
         <div className="media-import-report">
           <div>
-            <strong>Фотографии выгружены</strong>
+            <strong>
+              {exportedMode === 'captioned' ? 'Фотографии с подписями выгружены' : 'Фотографии выгружены'}
+            </strong>
             <p className="export-folder-path">{exported}</p>
-            <small>Откройте index.html в этой папке, чтобы посмотреть фотографии с подписями.</small>
+            <small>
+              {exportedMode === 'captioned'
+                ? 'Готовые JPEG-копии находятся в папке photos. Их можно отправлять отдельно.'
+                : 'Откройте index.html в этой папке, чтобы посмотреть фотографии с подписями.'}
+            </small>
           </div>
           <button className="icon" aria-label="Закрыть результат выгрузки" onClick={() => setExported('')}>
             ×
@@ -370,14 +384,45 @@ export function Photos({ documents = false }: { documents?: boolean }) {
             Фотографий: <strong>{exportIds.length}</strong>
             {selecting ? ' — выбранные вручную' : ' — все по текущему поиску и фильтрам'}.
           </p>
+          <fieldset className="photo-export-modes">
+            <legend>Как сохранить подписи</legend>
+            <label>
+              <input
+                type="radio"
+                name="photo-export-mode"
+                value="captioned"
+                checked={exportMode === 'captioned'}
+                disabled={busy}
+                onChange={() => setExportMode('captioned')}
+              />
+              <span>
+                <strong>Подписи прямо на фотографиях</strong>
+                <small>JPEG-копии с полосой снизу. Их можно отправлять отдельно.</small>
+              </span>
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="photo-export-mode"
+                value="originals"
+                checked={exportMode === 'originals'}
+                disabled={busy}
+                onChange={() => setExportMode('originals')}
+              />
+              <span>
+                <strong>Оригиналы и каталог с подписями</strong>
+                <small>Неизменённые файлы; подписи видны в index.html.</small>
+              </span>
+            </label>
+          </fieldset>
           <p>
-            В выбранной папке будет создана отдельная папка с оригиналами и каталогом{' '}
-            <strong>index.html</strong>. Под каждой фотографией будут дата, место, имена людей, описание и
-            комментарий.
+            {exportMode === 'captioned'
+              ? 'Внизу каждой копии, на отдельной полосе, будут название, дата, место, имена людей, описание и комментарий. Длинный текст перенесётся на строки. Оригиналы в архиве не изменятся.'
+              : 'В выбранной папке будут оригиналы и каталог index.html. Под каждой фотографией в каталоге — дата, место, имена людей, описание и комментарий.'}
           </p>
           <p className="muted">
-            Подписи также сохранятся в таблице CSV и файле metadata.json, а имена файлов будут содержать дату
-            и название.
+            Дополнительно сохранятся каталог index.html, таблица подписей CSV и metadata.json. Имена файлов
+            будут содержать дату и название.
           </p>
           <footer className="modal-footer">
             <button disabled={busy} onClick={() => setExportIds(null)}>

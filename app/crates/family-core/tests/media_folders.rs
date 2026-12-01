@@ -290,7 +290,7 @@ fn export_keeps_originals_and_caption_metadata_with_safe_unique_filenames() {
     let result = e
         .call(
             "export_media_folder",
-            json!({"tree_id":tree,"path":out.path(),"ids":[a,b,a]}),
+            json!({"tree_id":tree,"path":out.path(),"ids":[a,b,a],"mode":"originals"}),
         )
         .unwrap();
     assert_eq!(result["count"], 2);
@@ -318,7 +318,7 @@ fn export_keeps_originals_and_caption_metadata_with_safe_unique_filenames() {
     let again = e
         .call(
             "export_media_folder",
-            json!({"tree_id":tree,"path":out.path(),"ids":[b]}),
+            json!({"tree_id":tree,"path":out.path(),"ids":[b],"mode":"originals"}),
         )
         .unwrap();
     assert_ne!(result["path"], again["path"]);
@@ -341,7 +341,7 @@ fn failed_export_leaves_no_partial_gallery_and_preserves_destination_files() {
     assert!(e
         .call(
             "export_media_folder",
-            json!({"tree_id":tree,"path":out.path(),"ids":[good,bad]})
+            json!({"tree_id":tree,"path":out.path(),"ids":[good,bad],"mode":"originals"})
         )
         .is_err());
     assert_eq!(fs::read_dir(out.path()).unwrap().count(), 1);
@@ -351,8 +351,121 @@ fn failed_export_leaves_no_partial_gallery_and_preserves_destination_files() {
     assert!(e
         .call(
             "export_media_folder",
-            json!({"tree_id":tree,"path":out.path(),"ids":[good]})
+            json!({"tree_id":tree,"path":out.path(),"ids":[good],"mode":"originals"})
         )
         .is_err());
     assert_eq!(fs::read_dir(out.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn default_export_bakes_cyrillic_captions_into_jpeg_copies_without_modifying_the_archive() {
+    let (a, s, mut e, tree) = setup();
+    let out = TempDir::new().unwrap();
+    let path = s.path().join("family.png");
+    image::RgbImage::from_pixel(200, 120, image::Rgb([180, 50, 25]))
+        .save(&path)
+        .unwrap();
+    let original = fs::read(&path).unwrap();
+    let mid = existing(&mut e, &original, "family.png");
+    save(
+        &mut e,
+        "people",
+        json!({"id":"p","surname":"Тестовая","given_name":"Анна"}),
+    );
+    save(
+        &mut e,
+        "media",
+        json!({"id":mid,"mime":"image/png","title":"Семейная встреча","date":"1960-05-12","place":"село Тестовое","description":"Встреча после школы","comment":"На память"}),
+    );
+    save(
+        &mut e,
+        "tags",
+        json!({"id":"tag","media_id":mid,"person_id":"p","x":0.1,"y":0.2,"w":0.2,"h":0.3}),
+    );
+    let before = e.call("load", json!({})).unwrap();
+    let data = e.data().unwrap();
+    let result = e
+        .call(
+            "export_media_folder",
+            json!({"tree_id":tree,"path":out.path(),"ids":[mid]}),
+        )
+        .unwrap();
+    assert_eq!(result["mode"], "captioned");
+    let folder = Path::new(result["path"].as_str().unwrap());
+    let meta: Value =
+        serde_json::from_slice(&fs::read(folder.join("metadata.json")).unwrap()).unwrap();
+    let item = &meta["items"][0];
+    assert!(item["file"]
+        .as_str()
+        .unwrap()
+        .ends_with(" — с подписью.jpg"));
+    let jpeg = fs::read(folder.join(item["file"].as_str().unwrap())).unwrap();
+    assert_eq!(&jpeg[..2], b"\xff\xd8");
+    let decoded = image::load_from_memory(&jpeg).unwrap().to_rgb8();
+    assert_eq!(decoded.width(), 640);
+    assert!(decoded.height() > 200);
+    assert!(
+        decoded
+            .enumerate_pixels()
+            .filter(|(_, y, p)| *y > 130 && p[0] < 100)
+            .count()
+            > 100
+    );
+    for value in [
+        "Семейная встреча",
+        "1960-05-12",
+        "село Тестовое",
+        "Тестовая Анна",
+        "Встреча после школы",
+        "На память",
+    ] {
+        assert!(item["caption"]["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|line| line.as_str().unwrap().contains(value)));
+    }
+    assert_eq!(item["source_sha256"], data["media"][&mid]["sha256"]);
+    assert_ne!(item["sha256"], item["source_sha256"]);
+    assert_eq!(item["source_mime"], "image/png");
+    assert_eq!(item["mime"], "image/jpeg");
+    assert_eq!(item["people"][0]["source_rect"]["y"], 0.2);
+    let expected = 0.2 * 120.0 / decoded.height() as f64;
+    assert!((item["people"][0]["y"].as_f64().unwrap() - expected).abs() < 1e-10);
+    assert_eq!(fs::read_dir(folder.join("photos")).unwrap().count(), 1);
+    assert!(fs::read_to_string(folder.join("Начать здесь.txt"))
+        .unwrap()
+        .contains("отправлять эти фотографии отдельно"));
+    assert_eq!(
+        fs::read(a.path().join(data["media"][&mid]["file"].as_str().unwrap())).unwrap(),
+        original
+    );
+    assert_eq!(e.call("load", json!({})).unwrap(), before);
+}
+
+#[test]
+fn unsupported_caption_format_aborts_the_whole_export_and_leaves_originals_available() {
+    let (_a, s, mut e, tree) = setup();
+    let out = TempDir::new().unwrap();
+    let path = s.path().join("good.png");
+    image::RgbImage::new(50, 50).save(&path).unwrap();
+    let good = existing(&mut e, &fs::read(&path).unwrap(), "good.png");
+    let bad = existing(&mut e, b"unsupported image", "unsupported.heic");
+    let before = e.call("load", json!({})).unwrap();
+    let err = e
+        .call(
+            "export_media_folder",
+            json!({"tree_id":tree,"path":out.path(),"ids":[good,bad]}),
+        )
+        .unwrap_err();
+    assert!(err.contains("unsupported.heic"));
+    assert_eq!(fs::read_dir(out.path()).unwrap().count(), 0);
+    assert_eq!(e.call("load", json!({})).unwrap(), before);
+    let copied = e
+        .call(
+            "export_media_folder",
+            json!({"tree_id":tree,"path":out.path(),"ids":[bad],"mode":"originals"}),
+        )
+        .unwrap();
+    assert_eq!(copied["count"], 1);
 }

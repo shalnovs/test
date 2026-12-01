@@ -18,6 +18,7 @@ mod maintenance;
 mod media_export;
 mod media_files;
 mod media_import;
+mod photo_caption;
 mod purge;
 mod recognition;
 mod relatives;

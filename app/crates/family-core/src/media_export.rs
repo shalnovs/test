@@ -52,6 +52,11 @@ fn uri(value: &str) -> String {
 
 impl Engine {
     pub(crate) fn export_media_folder(&self, p: &Value) -> Result<Value> {
+        let mode = p["mode"].as_str().unwrap_or("captioned");
+        if !["captioned", "originals"].contains(&mode) {
+            return Err("Выберите способ выгрузки фотографий".into());
+        }
+        let captioned = mode == "captioned";
         if s(p, "tree_id") != self.meta("tree_id") {
             return Err("Открыт другой архив. Повторите выбор фотографий.".into());
         }
@@ -114,14 +119,14 @@ impl Engine {
                     .collect::<Vec<_>>()
                     .join(" — ");
                 let name = format!("{:05} — {}.{extension}", index + 1, filename(&label));
-                let relative = format!("photos/{name}");
+                let mut relative = format!("photos/{name}");
                 let target = staging.join(&relative);
                 let mut input =
                     fs::File::open(&source).map_err(|e| format!("{}: {e}", s(m, "title")))?;
                 let mut output = fs::OpenOptions::new()
                     .create_new(true)
                     .write(true)
-                    .open(target)
+                    .open(&target)
                     .map_err(|e| e.to_string())?;
                 let mut hash = Sha256::new();
                 let mut buffer = [0u8; 65536];
@@ -135,7 +140,7 @@ impl Engine {
                 }
                 output.sync_all().map_err(|e| e.to_string())?;
                 drop(output);
-                let sha = format!("{:x}", hash.finalize());
+                let mut sha = format!("{:x}", hash.finalize());
                 if !s(m, "sha256").is_empty() && sha != s(m, "sha256") {
                     return Err(format!("Контрольная сумма не совпала: {}", s(m, "title")));
                 }
@@ -157,6 +162,66 @@ impl Engine {
                     people.push(json!({"name":who,"marked":tag["x"].is_number(),"x":tag["x"],"y":tag["y"],"w":tag["w"],"h":tag["h"],"comment":tag["comment"]}));
                 }
                 let names = names.into_iter().collect::<Vec<_>>().join(", ");
+                let source_sha = sha.clone();
+                let mut caption_info = Value::Null;
+                if captioned {
+                    let mut paragraphs = vec![if s(m, "title").trim().is_empty() {
+                        s(m, "filename").to_owned()
+                    } else {
+                        s(m, "title").to_owned()
+                    }];
+                    for (label, value) in [
+                        ("Дата", s(m, "date")),
+                        ("Место", s(m, "place")),
+                        ("Кто на фото", names.as_str()),
+                        ("Описание", s(m, "description")),
+                        ("Комментарий", s(m, "comment")),
+                    ] {
+                        if !value.trim().is_empty() {
+                            paragraphs.push(format!("{label}: {value}"));
+                        }
+                    }
+                    let rendered = photo_caption::render(&target, &paragraphs)
+                        .map_err(|error| format!("{}: {error}", s(m, "title")))?;
+                    relative = format!(
+                        "photos/{:05} — {} — с подписью.jpg",
+                        index + 1,
+                        filename(&label)
+                    );
+                    let mut output = fs::OpenOptions::new()
+                        .create_new(true)
+                        .write(true)
+                        .open(staging.join(&relative))
+                        .map_err(|e| e.to_string())?;
+                    output
+                        .write_all(&rendered.bytes)
+                        .map_err(|e| e.to_string())?;
+                    output.sync_all().map_err(|e| e.to_string())?;
+                    drop(output);
+                    sha = digest(&rendered.bytes);
+                    fs::remove_file(&target).map_err(|e| e.to_string())?;
+                    for person in &mut people {
+                        if let (Some(x), Some(y), Some(w), Some(h)) = (
+                            person["x"].as_f64(),
+                            person["y"].as_f64(),
+                            person["w"].as_f64(),
+                            person["h"].as_f64(),
+                        ) {
+                            person["source_rect"] = json!({"x":x,"y":y,"w":w,"h":h});
+                            person["x"] = json!(
+                                (rendered.left as f64 + x * rendered.photo_width as f64)
+                                    / rendered.width as f64
+                            );
+                            person["y"] =
+                                json!(y * rendered.photo_height as f64 / rendered.height as f64);
+                            person["w"] =
+                                json!(w * rendered.photo_width as f64 / rendered.width as f64);
+                            person["h"] =
+                                json!(h * rendered.photo_height as f64 / rendered.height as f64);
+                        }
+                    }
+                    caption_info = json!({"embedded":true,"lines":paragraphs,"width":rendered.width,"height":rendered.height,"photo_area":{"left":rendered.left,"top":0,"width":rendered.photo_width,"height":rendered.photo_height}});
+                }
                 let fields = [
                     relative.as_str(),
                     s(m, "title"),
@@ -198,7 +263,7 @@ impl Engine {
                     "<small>{}</small></article>",
                     html(s(m, "filename"))
                 ));
-                let mut item = json!({"file":relative,"sha256":sha,"people":people});
+                let mut item = json!({"file":relative,"sha256":sha,"source_sha256":source_sha,"people":people});
                 for field in [
                     "title",
                     "filename",
@@ -219,19 +284,39 @@ impl Engine {
                         item[field] = v.clone();
                     }
                 }
+                if captioned {
+                    item["caption"] = caption_info;
+                    item["source_mime"] = m["mime"].clone();
+                    item["mime"] = json!("image/jpeg");
+                }
                 catalogue.push(item);
             }
-            document.push_str("</main><footer>Выгружено из «Родословной». Подписи сохранены отдельно; содержимое оригинальных файлов не изменено.</footer></body></html>");
+            if captioned {
+                document=document.replace("Оригиналы находятся в папке photos.","JPEG-копии с подписями находятся в папке photos. Их можно отправлять отдельно: подпись уже внутри изображения.");
+            }
+            document.push_str(if captioned {"</main><footer>Выгружено из «Родословной». Подписи нанесены на JPEG-копии; оригиналы в семейном архиве не изменены.</footer></body></html>"}else{"</main><footer>Выгружено из «Родословной». Подписи сохранены отдельно; содержимое оригинальных файлов не изменено.</footer></body></html>"});
             fs::write(staging.join("index.html"), document).map_err(|e| e.to_string())?;
             fs::write(staging.join("Подписи.csv"), sheet).map_err(|e| e.to_string())?;
-            fs::write(staging.join("metadata.json"),serde_json::to_vec_pretty(&json!({"format":"rodoslovnaya-photos","version":1,"created_at":now(),"items":catalogue})).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
-            fs::write(staging.join("Начать здесь.txt"),"Откройте index.html в браузере: фотографии показаны вместе с подписями под ними.\nПапка photos содержит неизменённые оригиналы.\nПодписи.csv можно открыть в Excel. metadata.json содержит подписи и области отметок для обработки другими программами.\nПри передаче сохраняйте всю папку целиком.\n").map_err(|e|e.to_string())?;
+            fs::write(staging.join("metadata.json"),serde_json::to_vec_pretty(&json!({"format":"rodoslovnaya-photos","version":2,"mode":mode,"created_at":now(),"items":catalogue})).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+            let instructions = if captioned {
+                "В папке photos — JPEG-копии с подписями прямо на изображениях, на полосе снизу. Можно отправлять эти фотографии отдельно.\nОригиналы в семейном архиве не изменены.\nДля просмотра всего альбома откройте index.html. Подписи.csv и metadata.json содержат дополнительные сведения.\nКоординаты отметок в metadata.json относятся к выгруженной копии; source_rect — к исходной фотографии.\n"
+            } else {
+                "Откройте index.html в браузере: фотографии показаны вместе с подписями под ними.\nПапка photos содержит неизменённые оригиналы.\nПодписи.csv можно открыть в Excel. metadata.json содержит подписи и области отметок для обработки другими программами.\nПри передаче сохраняйте всю папку целиком.\n"
+            };
+            fs::write(staging.join("Начать здесь.txt"), instructions).map_err(|e| e.to_string())?;
+            if captioned {
+                fs::write(
+                    staging.join("Лицензия шрифта.txt"),
+                    photo_caption::FONT_LICENSE,
+                )
+                .map_err(|e| e.to_string())?;
+            }
             if destination.exists() {
                 return Err("Папка выгрузки уже существует. Повторите выгрузку.".into());
             }
             fs::rename(&staging, &destination).map_err(|e| e.to_string())?;
             Ok(
-                json!({"path":destination,"count":media.len(),"catalogue":destination.join("index.html")}),
+                json!({"path":destination,"count":media.len(),"mode":mode,"catalogue":destination.join("index.html")}),
             )
         })();
         if result.is_err()

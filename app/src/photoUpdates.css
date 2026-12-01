@@ -87,6 +87,35 @@
 .photo-sort {
   min-width: 190px;
 }
+.photo-export-modes {
+  border: 1px solid #dce4d7;
+  border-radius: 10px;
+  padding: 12px 16px;
+  margin: 16px 0;
+  display: grid;
+  gap: 12px;
+}
+.photo-export-modes legend {
+  padding: 0 6px;
+  font-weight: 600;
+}
+.photo-export-modes label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+.photo-export-modes input {
+  width: auto;
+  margin-top: 4px;
+  flex: none;
+}
+.photo-export-modes small {
+  display: block;
+  color: var(--muted, #68736a);
+  margin-top: 4px;
+  font-size: 12px;
+}
 .media-order-row {
   display: flex;
   justify-content: flex-end;

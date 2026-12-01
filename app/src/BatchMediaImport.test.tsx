@@ -191,8 +191,11 @@ it('exports only the chosen photographs after showing caption contents and selec
   fireEvent.click(screen.getByRole('checkbox', { name: 'Выбрать: Уже в архиве' }));
   fireEvent.click(screen.getByRole('button', { name: 'Выгрузить в папку (1)' }));
   expect(screen.getByRole('dialog', { name: 'Выгрузить фотографии' }).textContent).toContain(
-    'Под каждой фотографией',
+    'Внизу каждой копии',
   );
+  expect(
+    (screen.getByRole('radio', { name: /Подписи прямо на фотографиях/ }) as HTMLInputElement).checked,
+  ).toBe(true);
   expect(api).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('Выбрать папку и выгрузить'));
   await waitFor(() =>
@@ -200,7 +203,23 @@ it('exports only the chosen photographs after showing caption contents and selec
       tree_id: 'tree',
       ids: ['existing'],
       path: 'C:/fixture',
+      mode: 'captioned',
     }),
   );
   expect(await screen.findByText('C:/export/Семья')).toBeTruthy();
+});
+
+it('keeps an explicit option to export unchanged originals instead of captioned copies', async () => {
+  render(wrap(<Photos />));
+  fireEvent.click(screen.getByRole('button', { name: 'Выгрузить в папку' }));
+  fireEvent.click(screen.getByRole('radio', { name: /Оригиналы и каталог с подписями/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Выбрать папку и выгрузить' }));
+  await waitFor(() =>
+    expect(api).toHaveBeenCalledWith('export_media_folder', {
+      tree_id: 'tree',
+      ids: ['existing'],
+      path: 'C:/fixture',
+      mode: 'originals',
+    }),
+  );
 });
