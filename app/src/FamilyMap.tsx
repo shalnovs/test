@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react';
-import { MapPin, Search } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { counted } from './letopis/model';
+import { mark } from './letopis/Frame';
+import { MapPin, Search, ChevronRight, Plus, X, MapPinOff } from 'lucide-react';
 import { useArchive } from './context';
 import { familyEvents } from './eventData';
 import { Empty } from './components';
@@ -139,18 +141,36 @@ export function PlaceSearch({ onChoose }: { onChoose: (p: Settlement) => void })
     </div>
   );
 }
+function describe(place: { events: Item[]; photos: Item[]; videos: Item[]; documents: Item[] }) {
+  return [
+    place.events.length && counted(place.events.length, 'событие', 'события', 'событий'),
+    place.photos.length && counted(place.photos.length, 'фотография', 'фотографии', 'фотографий'),
+    place.videos.length && place.videos.length + ' видео',
+    place.documents.length && counted(place.documents.length, 'документ', 'документа', 'документов'),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 export function FamilyMap() {
-  const { archive, event: openEvent, browse } = useArchive();
+  const { archive, event: openEvent, browse, photo } = useArchive();
   const [selected, setSelected] = useState(''),
     [query, setQuery] = useState(''),
-    [center, setCenter] = useState<[number, number]>();
-  const groups = materialPlaces(archive.data, query);
+    [center, setCenter] = useState<[number, number]>(),
+    [focusLabel, setFocusLabel] = useState('');
+  const reset = () => {
+    setSelected('');
+    setCenter(undefined);
+    setFocusLabel('');
+  };
+  const groups = useMemo(() => materialPlaces(archive.data, query), [archive.data, query]);
   const points = groups.flatMap((g) =>
     g.point
       ? [
           {
             ...g.point,
-            title: `${g.title} · ${g.events.length} событий, ${g.photos.length} фото${g.videos.length ? `, ${g.videos.length} видео` : ''}, ${g.documents.length} документов`,
+            label: g.title.split(',')[0],
+            title: [g.title, describe(g)].join(' · '),
           },
         ]
       : [],
@@ -158,89 +178,147 @@ export function FamilyMap() {
   const choose = (key: string) => {
     const group = groups.find((g) => g.key === key);
     if (!group) return;
+    setCenter(undefined);
+    setFocusLabel('');
     setSelected(key);
     browse?.({ kind: 'place', key, title: group.title, query });
   };
-  const missingEvents = familyEvents(archive.data).filter((e) => !placeKey(e));
-  const missingPhotos = archive.data.media.filter(isPhoto).filter((m) => !placeKey(m));
-  const missingVideos = archive.data.media.filter((m) => isVideo(m) && !placeKey(m));
-  const missingDocuments = archive.data.media.filter((m) => isDocument(m) && !placeKey(m));
+  const missing = useMemo(() => {
+    const media = archive.data.media.filter((m) => !placeKey(m));
+    return {
+      events: familyEvents(archive.data).filter((e) => !placeKey(e)),
+      photos: media.filter(isPhoto),
+      videos: media.filter(isVideo),
+      documents: media.filter(isDocument),
+    };
+  }, [archive.data]);
+  const missingSummary = describe(missing);
   return (
     <>
       <div className="page-heading">
         <div>
-          <div className="eyebrow">ГЕОГРАФИЯ СЕМЬИ</div>
+          <div className="eyebrow">География семьи</div>
           <h1>Карта</h1>
           <p>Места жизни, семейные события и фотографии</p>
         </div>
         <button className="primary" onClick={() => openEvent?.('new')}>
-          <MapPin size={17} />
+          <Plus size={17} />
           Добавить событие
         </button>
       </div>
       <div className="map-page-layout">
-        <section>
+        <section aria-label="Карта и поиск мест">
           <PlaceSearch
             onChoose={(p) => {
-              setCenter([p.lat, p.lon]);
               const key = placeKey({ id: 'city', latitude: p.lat, longitude: p.lon });
               if (groups.some((g) => g.key === key)) choose(key);
+              else {
+                setSelected('');
+                setFocusLabel(p.name);
+              }
+              setCenter([p.lat, p.lon]);
             }}
           />
-          <MapCanvas points={points} selected={selected} center={center} onSelect={choose} />
-          <p className="muted">
-            Нажмите на место: откроются события, фотографии, видео и документы. Для названия города без
-            координат используется его однозначно найденный центр.
-          </p>
-        </section>
-        <aside className="map-event-list">
-          <input
-            aria-label="Найти материалы на карте"
-            placeholder="Место, событие, фото или человек…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
+          <MapCanvas
+            points={points}
+            selected={selected}
+            center={center}
+            focusLabel={focusLabel}
+            onReset={reset}
+            onSelect={choose}
           />
-          <small>
-            {points.length} мест на карте · {groups.length - points.length} мест требуют уточнения точки
+          {focusLabel && (
+            <p className="atlas-hint" role="status">
+              Найдено место «{focusLabel}». По выбранным условиям здесь пока нет материалов.
+            </p>
+          )}
+          <div className="atlas-key">
+            <span>
+              <i />
+              Точное место
+            </span>
+            <span>
+              <i className="approximate" />
+              Центр населённого пункта
+            </span>
+          </div>
+        </section>
+        <aside className="map-event-list" aria-label="Указатель мест">
+          <h2>{mark('rosette', 'atlas-rosette')}Места семьи</h2>
+          <div className="atlas-filter">
+            <Search size={17} />
+            <input
+              aria-label="Найти материалы на карте"
+              placeholder="Место, событие, фото или человек…"
+              value={query}
+              onChange={(e) => {
+                reset();
+                setQuery(e.target.value);
+              }}
+            />
+            {query && (
+              <button
+                type="button"
+                aria-label="Сбросить поиск"
+                onClick={() => {
+                  reset();
+                  setQuery('');
+                }}
+              >
+                <X size={16} />
+              </button>
+            )}
+          </div>
+          <small role="status">
+            {counted(points.length, 'место', 'места', 'мест')} на карте
+            {groups.length > points.length && ' · без координат — ' + (groups.length - points.length)}
           </small>
-          {groups.map((g) => (
-            <button
-              key={g.key}
-              className={`map-event-row ${selected === g.key ? 'selected' : ''}`}
-              onClick={() => choose(g.key)}
-            >
-              <MapPin size={19} />
-              <span>
-                <strong>{g.title}</strong>
-                <small>
-                  {g.events.length} событий · {g.photos.length} фотографий{' '}
-                  {g.videos.length ? `· ${g.videos.length} видео ` : ''}· {g.documents.length} документов
-                  {!g.point ? ' · без точки на карте' : ''}
-                </small>
-              </span>
-            </button>
-          ))}
-          {!groups.length && <Empty>Укажите место в фотографии или событии — оно появится здесь.</Empty>}
-          <details className="unlocated-materials">
-            <summary>
-              Без места: {missingEvents.length} событий, {missingPhotos.length} фотографий,{' '}
-              {missingVideos.length} видео, {missingDocuments.length} документов
-            </summary>
-            {missingEvents.map((e) => (
-              <button key={'event:' + e.id} onClick={() => openEvent?.(e.id)}>
-                {e.title}
+          <div className="atlas-register">
+            {groups.map((g) => (
+              <button
+                key={g.key}
+                className={'map-event-row' + (selected === g.key ? ' selected' : '')}
+                aria-current={selected === g.key ? 'location' : undefined}
+                onClick={() => choose(g.key)}
+              >
+                {g.point ? <MapPin size={18} /> : <MapPinOff size={18} />}
+                <span>
+                  <strong>{g.title}</strong>
+                  <small>
+                    {describe(g)}
+                    {!g.point && ' · без координат'}
+                  </small>
+                </span>
+                <ChevronRight size={15} />
               </button>
             ))}
-            {[...missingPhotos, ...missingVideos, ...missingDocuments].map((m) => (
-              <UnlocatedPhoto key={m.id} media={m} />
-            ))}
-          </details>
+            {!groups.length && (
+              <Empty>
+                {query
+                  ? 'По вашему запросу ничего не найдено.'
+                  : 'Укажите место в фотографии или событии, и оно появится здесь.'}
+              </Empty>
+            )}
+            {missingSummary && !query && (
+              <details className="unlocated-materials">
+                <summary>
+                  Без места<small>{missingSummary}</small>
+                </summary>
+                {missing.events.map((e) => (
+                  <button key={'event:' + e.id} onClick={() => openEvent?.(e.id)}>
+                    {e.title}
+                  </button>
+                ))}
+                {[...missing.photos, ...missing.videos, ...missing.documents].map((m) => (
+                  <button key={m.id} onClick={() => photo(m.id)}>
+                    {m.title || 'Без названия'}
+                  </button>
+                ))}
+              </details>
+            )}
+          </div>
         </aside>
       </div>
     </>
   );
-}
-function UnlocatedPhoto({ media }: { media: Item }) {
-  const { photo } = useArchive();
-  return <button onClick={() => photo(media.id)}>{media.title}</button>;
 }

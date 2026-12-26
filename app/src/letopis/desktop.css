@@ -336,26 +336,118 @@ body :is(input, button, textarea, select):focus-visible {
   background: var(--paper);
   color: var(--red);
 }
-.sv .rotating-photos .featured-photo {
-  padding: 5px 5px 8px;
-  border: 1px solid #c29f6f7a;
+/* The entire image and the face coordinates must share the same fitted rectangle. */
+.sv .page-home .split > section,
+.sv .page-home .section-head > h2,
+.sv .page-home .featured-photo {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sv .page-home .print-photo,
+.sv .page-home .passage,
+.sv .page-home .book-story {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.sv #book .triptych.rotating-photos {
+  --frame-height: clamp(136px, 11.5vw, 210px);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(10px, 1.35vw, 22px);
+}
+.sv .featured-photo {
+  padding: 5px;
+  border: 1px solid #c29f6f8a;
   box-shadow: 0 4px 10px #74481b14;
   background: #fffdf8;
-  min-width: 0;
 }
-.sv .rotating-photos .featured-photo-frame {
-  background: #f6ead3;
+.sv .featured-photo-frame {
+  position: relative;
+  height: var(--frame-height);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  isolation: isolate;
+  background: linear-gradient(#f6ead3bd,#f8ecd4c7), var(--birch) center/cover;
 }
-.sv .rotating-photos .featured-photo-title {
+.sv .featured-photo-stage {
+  position: relative;
+  flex: none;
+  width: min(100%, calc(var(--frame-height) * var(--photo-ratio)));
+  aspect-ratio: var(--photo-ratio);
+  max-height: 100%;
+}
+.sv .featured-photo .featured-photo-open {
+  position: absolute;
+  inset: 0;
+  display: block;
+  overflow: hidden;
+  width: 100%;
+  height: 100%;
+}
+.sv .featured-photo-open img,
+.sv .featured-photo-open .image-placeholder {
+  width: 100%;
+  height: 100%;
   max-width: 100%;
-  font-size: 15px;
+  object-fit: contain;
+}
+.sv .featured-photo-open img {
+  display: block;
+}
+.sv .featured-photo .featured-photo-open:focus-visible {
+  outline-offset: -3px;
+}
+.sv .featured-photo .featured-photo-title {
+  display: block;
+  width: 100%;
+  padding: 8px 4px 2px;
+  font-size: clamp(14px, 1.02vw, 17px);
+  text-align: left;
   color: var(--earth);
 }
-.sv .rotating-photos .face-tag {
-  border-radius: 5px;
+.sv .featured-photo-title strong,
+.sv .featured-photo-name {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.32;
 }
-.sv .rotating-photos .face-tag:hover {
-  border: 2px solid white;
+.sv .featured-photo-title strong {
+  height: 2.64em;
+  font-weight: 600;
+}
+.sv .featured-photo-name {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+  color: #fff9ec;
+  background: #462916e8;
+  font-size: 14px;
+  text-align: center;
+  padding-inline: 3px;
+}
+.sv .featured-photo .face-tag:is(:hover, :focus-visible) {
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 2px white, 0 0 0 1px #7e4324;
+}
+@media (max-width: 940px) {
+  .sv #book .page-home .split {
+    display: block;
+  }
+  .sv #book .page-home .split section + section {
+    margin-top: 2em;
+  }
+  .sv .page-home .triptych > .print-photo:last-child {
+    display: flex;
+  }
+  .sv #book .page-home .triptych {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 .toast {
   background: #603922;

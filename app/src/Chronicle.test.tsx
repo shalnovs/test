@@ -7,6 +7,7 @@ import { api, type Archive } from './api';
 import { MediaForm, PhotoViewer } from './PhotoViewer';
 import { Events } from './Events';
 import { FamilyMap } from './FamilyMap';
+import { FeaturedPhoto } from './FeaturedPhoto';
 import { RelatedMaterials } from './RelatedMaterials';
 import { AutobiographyEditor, PersonPanel } from './People';
 import { placeSelection } from './materials';
@@ -16,8 +17,14 @@ vi.mock('./api', async (original) => ({
   mediaUrl: vi.fn().mockResolvedValue('data:image/png;base64,AA=='),
 }));
 vi.mock('./MapCanvas', () => ({
-  MapCanvas: ({ points = [], onSelect, onPick }: any) => (
+  MapCanvas: ({ points = [], onSelect, onPick, focusLabel, onReset }: any) => (
     <div>
+      {focusLabel && <span>Поиск на карте · {focusLabel}</span>}
+      {onReset && (
+        <button type="button" onClick={onReset}>
+          Общий вид
+        </button>
+      )}
       {points.map((p: any) => (
         <button type="button" key={p.id} onClick={() => onSelect?.(p.id)}>
           Точка: {p.title}
@@ -33,6 +40,7 @@ vi.mock('./MapCanvas', () => ({
 }));
 const close = vi.fn(),
   browse = vi.fn(),
+  person = vi.fn(),
   photo = vi.fn(),
   event = vi.fn();
 const archive: Archive = {
@@ -72,11 +80,11 @@ const archive: Archive = {
     ],
   },
 };
-function setup(node: ReactNode) {
+function setup(node: ReactNode, value = archive) {
   return render(
     <AppContext.Provider
       value={{
-        archive,
+        archive: value,
         run: async (fn) => {
           try {
             return await fn();
@@ -88,7 +96,7 @@ function setup(node: ReactNode) {
         reload: vi.fn(),
         navigate: vi.fn(),
         notify: vi.fn(),
-        person: vi.fn(),
+        person,
         text: vi.fn(),
         photo,
         event,
@@ -105,6 +113,43 @@ beforeEach(() => {
   HTMLElement.prototype.scrollIntoView = vi.fn();
 });
 afterEach(cleanup);
+it('keeps the entire title, sizes the image and exposes a face only after the photo loads', async () => {
+  const media = { ...archive.data.media[0], title: 'Семья в саду '.repeat(30).trim() };
+  const tags = [{ id: 'face', media_id: media.id, person_id: 'p', x: 0.2, y: 0.3, w: 0.1, h: 0.2 }];
+  setup(<FeaturedPhoto media={media} />, { ...archive, data: { ...archive.data, tags } });
+  const img = await screen.findByRole('img', { name: media.title });
+  expect(document.querySelector('.face-tag')).toBeNull();
+  Object.defineProperties(img, { naturalWidth: { value: 400 }, naturalHeight: { value: 800 } });
+  fireEvent.load(img);
+  expect((img.closest('.featured-photo-stage') as HTMLElement).style.getPropertyValue('--photo-ratio')).toBe(
+    '0.5',
+  );
+  const tag = screen.getByRole('button', { name: 'Анна' });
+  expect(tag.style.left).toBe('20%');
+  fireEvent.mouseEnter(tag);
+  expect(screen.getByText('Анна')).toBeTruthy();
+  fireEvent.mouseLeave(tag);
+  expect(screen.queryByText('Анна')).toBeNull();
+  fireEvent.click(tag);
+  expect(person).toHaveBeenCalledWith('p');
+  expect(photo).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByTitle(media.title));
+  expect(photo).toHaveBeenCalledWith(media.id);
+});
+it('filters the place register, clears the filter and resets the temporary search pin', () => {
+  setup(<FamilyMap />);
+  fireEvent.change(screen.getByLabelText('Найти материалы на карте'), { target: { value: 'абвгд' } });
+  expect(screen.queryByText(/Точка: /)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Сбросить поиск' }));
+  expect(screen.getByText(/Точка: Чебоксары/)).toBeTruthy();
+  const search = screen.getByLabelText('Найти город, село или деревню');
+  fireEvent.change(search, { target: { value: 'Казань' } });
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(screen.getByText(/Поиск на карте · Казань/)).toBeTruthy();
+  expect(browse).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Общий вид' }));
+  expect(screen.queryByText(/Поиск на карте/)).toBeNull();
+});
 it('edits a real date and a map point while preserving the source date and comment', async () => {
   setup(<MediaForm media={archive.data.media[0]} onClose={close} />);
   const date = screen.getByLabelText('Дата', { exact: true }) as HTMLInputElement;
@@ -174,7 +219,7 @@ it('opens a shared list from a calendar day with both direct and event-attached 
 });
 it('opens all materials for one grouped map marker rather than one overlapping event', () => {
   setup(<FamilyMap />);
-  const marker = screen.getByRole('button', { name: 'Точка: Чебоксары · 1 событий, 2 фото, 0 документов' });
+  const marker = screen.getByRole('button', { name: 'Точка: Чебоксары · 1 событие · 2 фотографии' });
   fireEvent.click(marker);
   expect(browse).toHaveBeenCalledWith(expect.objectContaining({ kind: 'place', title: 'Чебоксары' }));
 });

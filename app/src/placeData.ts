@@ -2,7 +2,7 @@ import places from './map-data/places.json';
 import { searchWords } from './nameMatching';
 import type { Item } from './api';
 
-export type MapPoint = { id: string; lat: number; lon: number; title: string; approximate?: boolean };
+export type MapPoint = { id: string; lat: number; lon: number; title: string; label?: string; approximate?: boolean };
 const indexedPlaces = places.map((place) => ({ place, words: searchWords(`${place.name} ${place.other}`) }));
 const placeIndex = new Map<string, typeof places>();
 places.forEach((place) => {

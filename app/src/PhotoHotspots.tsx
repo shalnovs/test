@@ -8,6 +8,7 @@ export function PhotoHotspots({
   selected = '',
   highlighted = '',
   pulse = 0,
+  onPreview,
   onSelect,
 }: {
   tags: Item[];
@@ -16,6 +17,7 @@ export function PhotoHotspots({
   selected?: string;
   highlighted?: string;
   pulse?: number;
+  onPreview?: (name: string) => void;
   onSelect: (tag: Item) => void;
 }) {
   return (
@@ -33,6 +35,10 @@ export function PhotoHotspots({
               aria-label={name}
               className={`face-tag ${editing ? 'editable' : 'view-only'} ${selected === t.id ? 'selected' : ''} ${highlighted === t.id ? 'highlighted' : ''}`}
               data-tag-id={t.id}
+              onMouseEnter={onPreview && (() => onPreview(name))}
+              onMouseLeave={onPreview && (() => onPreview(''))}
+              onFocus={onPreview && (() => onPreview(name))}
+              onBlur={onPreview && (() => onPreview(''))}
               style={{
                 ...rectStyle(t as Item & Rect),
                 pointerEvents: editing && selected === t.id ? 'none' : undefined,
@@ -43,9 +49,11 @@ export function PhotoHotspots({
                 onSelect(t);
               }}
             >
-              <span className={`${t.x > 0.5 ? 'align-right' : ''} ${t.y + t.h > 0.8 ? 'above' : ''}`}>
-                {name}
-              </span>
+              {!onPreview && (
+                <span className={`${t.x > 0.5 ? 'align-right' : ''} ${t.y + t.h > 0.8 ? 'above' : ''}`}>
+                  {name}
+                </span>
+              )}
             </button>
           );
         })}

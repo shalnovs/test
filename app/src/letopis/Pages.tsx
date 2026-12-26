@@ -147,7 +147,11 @@ function Opening() {
               <h2>Лица семейной истории</h2>
               <LinkTab to="allPhotos">Все фото</LinkTab>
             </div>
-            <div className="triptych rotating-photos">{selection.map((m) => feature?.(m))}</div>
+            {selection.length ? (
+              <div className="triptych rotating-photos">{selection.map((m) => feature?.(m))}</div>
+            ) : (
+              <p>Добавьте снимки в фотоальбом, чтобы видеть их здесь.</p>
+            )}
             <div className="book-links">
               <LinkTab to="photos">Фотоальбом</LinkTab>
               <LinkTab to="allVideos">Все видео</LinkTab>
@@ -157,6 +161,7 @@ function Opening() {
             <div className="section-head">
               <h2>Из семейных воспоминаний</h2>
             </div>
+            {!stories.length && <p>Здесь появятся отрывки из ваших текстов.</p>}
             {stories.map((s) => (
               <button key={s.id} className="book-story" onClick={() => text?.(s.id)}>
                 <strong>{s.title}</strong>

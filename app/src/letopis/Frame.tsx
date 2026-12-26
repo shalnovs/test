@@ -310,7 +310,7 @@ function Header() {
               >
                 {icons('GalleryVerticalEnd')}Открыть / создать архив
               </button>
-              <small>Родословная 1.11.0 · Локальный архив</small>
+              <small>Родословная 1.11.1 · Локальный архив</small>
             </section>
           )}
         </div>

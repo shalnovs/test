@@ -48,14 +48,15 @@ export function useRotatingSelection(photos: Item[], stories: Item[]) {
     // Refresh membership after importing/removing data; ordinary annotation saves do not reset the timer.
     setSelection((current) => ({
       photos:
-        current.photos.length && current.photos.every((id) => items.current.photos.some((p) => p.id === id))
+        current.photos.length === Math.min(3, items.current.photos.length) &&
+        current.photos.every((id) => items.current.photos.some((p) => p.id === id))
           ? current.photos
           : randomSelection(
               items.current.photos.map((p) => p.id),
               3,
             ),
       stories:
-        current.stories.length &&
+        current.stories.length === Math.min(2, items.current.stories.length) &&
         current.stories.every((id) => items.current.stories.some((t) => t.id === id))
           ? current.stories
           : randomSelection(
