@@ -1,15 +1,15 @@
+use super::media_sources::{self, FILE_LIMIT as LIMIT, FOLDERS, VIDEO_LIMIT};
 use super::*;
-const LIMIT: u64 = 256 * 1024 * 1024;
 const MAX_FILES: usize = 20_000;
 
 // Small previews avoid loading every original into the album at once.
 // Unsupported formats remain importable and use the original as a fallback.
-fn preview_jpeg(path: &Path) -> Option<Vec<u8>> {
+pub(super) fn preview_jpeg(path: &Path) -> Option<Vec<u8>> {
+    make_preview(std::io::BufReader::new(fs::File::open(path).ok()?))
+}
+pub(super) fn make_preview(input: impl std::io::BufRead + std::io::Seek) -> Option<Vec<u8>> {
     use image::ImageDecoder;
-    let mut reader = image::ImageReader::open(path)
-        .ok()?
-        .with_guessed_format()
-        .ok()?;
+    let mut reader = image::ImageReader::new(input).with_guessed_format().ok()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(30_000);
     limits.max_image_height = Some(30_000);
@@ -29,7 +29,7 @@ fn preview_jpeg(path: &Path) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-fn file_mime(path: &Path) -> &'static str {
+pub(super) fn file_mime(path: &Path) -> &'static str {
     match path
         .extension()
         .and_then(|s| s.to_str())
@@ -45,6 +45,17 @@ fn file_mime(path: &Path) -> &'static str {
         "heic" | "heif" => "image/heic",
         "avif" => "image/avif",
         "bmp" => "image/bmp",
+        "mp4" | "m4v" => "video/mp4",
+        "mov" => "video/quicktime",
+        "webm" => "video/webm",
+        "ogv" => "video/ogg",
+        "avi" => "video/x-msvideo",
+        "mkv" => "video/x-matroska",
+        "mpg" | "mpeg" => "video/mpeg",
+        "wmv" => "video/x-ms-wmv",
+        "mts" | "m2ts" => "video/mp2t",
+        "3gp" => "video/3gpp",
+        "flv" => "video/x-flv",
         "pdf" => "application/pdf",
         "txt" => "text/plain",
         "doc" => "application/msword",
@@ -52,11 +63,21 @@ fn file_mime(path: &Path) -> &'static str {
         _ => "application/octet-stream",
     }
 }
-fn hash_file(path: &Path) -> Result<(String, u64)> {
+pub(super) fn hash_file(path: &Path) -> Result<(String, u64)> {
+    let limit = if file_mime(path).starts_with("video/") {
+        VIDEO_LIMIT
+    } else {
+        LIMIT
+    };
     let mut f = fs::File::open(path).map_err(|e| e.to_string())?;
     let m = f.metadata().map_err(|e| e.to_string())?;
-    if !m.is_file() || m.len() == 0 || m.len() > LIMIT {
-        return Err("Размер файла должен быть от 1 байта до 256 МБ".into());
+    if !m.is_file() || m.len() == 0 || m.len() > limit {
+        return Err(if limit == VIDEO_LIMIT {
+            "Размер видео должен быть от 1 байта до 16 ГБ"
+        } else {
+            "Размер файла должен быть от 1 байта до 256 МБ"
+        }
+        .into());
     }
     let mut hash = Sha256::new();
     let mut buffer = [0u8; 65536];
@@ -67,14 +88,14 @@ fn hash_file(path: &Path) -> Result<(String, u64)> {
             break;
         }
         size += n as u64;
-        if size > LIMIT {
-            return Err("Файл превысил 256 МБ".into());
+        if size > limit {
+            return Err("Файл превысил допустимый размер".into());
         }
         hash.update(&buffer[..n]);
     }
     Ok((format!("{:x}", hash.finalize()), size))
 }
-fn ext(path: &Path) -> Result<String> {
+pub(super) fn ext(path: &Path) -> Result<String> {
     let ext = path
         .extension()
         .and_then(|v| v.to_str())
@@ -85,24 +106,19 @@ fn ext(path: &Path) -> Result<String> {
     }
     Ok(ext)
 }
-fn matches(d: &Data, hash: &str) -> Vec<Value> {
-    let mut items: Vec<Value> = rows(d, "media")
-        .filter(|m| s(m, "sha256") == hash)
-        .map(|m| {
-            let mut m = m.clone();
-            m["marked_count"] = json!(rows(d, "tags")
-                .filter(|t| s(t, "media_id") == s(&m, "id"))
-                .count());
-            m
-        })
-        .collect();
-    items.sort_by_key(maintenance::trashed);
-    items
+// Build lookup tables once per batch. Walking every archive item for every input
+// path used to make the first scan of a large folder quadratic.
+fn duplicate_index(d: &Data) -> BTreeMap<&str, Vec<&Value>> {
+    let mut index = BTreeMap::<&str, Vec<&Value>>::new();
+    for m in rows(d, "media") {
+        index.entry(s(m, "sha256")).or_default().push(m);
+    }
+    index
 }
 fn check_kind(p: &Value) -> Result<&str> {
     let kind = s(p, "kind");
-    if !["photo", "document"].contains(&kind) {
-        Err("Выберите фотографии или документы".into())
+    if !["photo", "document", "video"].contains(&kind) {
+        Err("Выберите фотографии, видео или документы".into())
     } else {
         Ok(kind)
     }
@@ -116,7 +132,7 @@ impl Engine {
             .canonicalize()
             .map_err(|e| format!("Не удалось открыть папку: {e}"))?;
         if !root.is_dir() {
-            return Err("Выберите папку с фотографиями".into());
+            return Err("Выберите папку с материалами".into());
         }
         let recursive = p["recursive"].as_bool().unwrap_or(false);
         let mut pending = vec![(root.clone(), 0usize)];
@@ -178,9 +194,7 @@ impl Engine {
                 }
                 if meta.is_dir() && recursive {
                     pending.push((path, depth + 1));
-                } else if meta.is_file()
-                    && (kind == "document" || file_mime(&path).starts_with("image/"))
-                {
+                } else if meta.is_file() && media_sources::compatible(kind, &path) {
                     paths.push(path);
                     if paths.len() > MAX_FILES {
                         return Err("В папке больше 20 000 файлов. Выберите меньшую папку.".into());
@@ -195,11 +209,23 @@ impl Engine {
         self.check_import_tree(p)?;
         let kind = check_kind(p)?;
         let paths = p["paths"].as_array().ok_or("Выберите файлы")?;
-        if paths.is_empty() || paths.len() > MAX_FILES {
+        if (paths.is_empty() && p.get("link").is_none()) || paths.len() > MAX_FILES {
             return Err("Выберите от 1 до 20 000 файлов".into());
         }
         let d = self.data()?;
+        let link = self.link_config(&d, p)?;
+        let mut known = BTreeMap::new();
+        if let Some(folder) = &link {
+            for m in rows(&d, "media").filter(|m| s(m, "folder_id") == s(folder, "id")) {
+                known.insert(s(m, "linked_path").to_string(), s(m, "sha256").to_string());
+            }
+        }
         let mut seen = BTreeMap::<String, String>::new();
+        let index = duplicate_index(&d);
+        let mut counts = BTreeMap::<&str, usize>::new();
+        for tag in rows(&d, "tags") {
+            *counts.entry(s(tag, "media_id")).or_default() += 1;
+        }
         let mut entries = vec![];
         for (i, path) in paths.iter().enumerate() {
             let key = i.to_string();
@@ -213,11 +239,35 @@ impl Engine {
                 let path = path.canonicalize().map_err(|e| e.to_string())?;
                 ext(&path)?;
                 let mime = file_mime(&path);
-                if kind == "photo" && !mime.starts_with("image/") {
-                    return Err("Это не поддерживаемый формат фотографии".into());
+                if !media_sources::compatible(kind, &path) {
+                    return Err("Файл не подходит для выбранного раздела".into());
                 }
                 let (hash, size) = hash_file(&path)?;
-                let duplicates = matches(&d, &hash);
+                if let Some(folder) = &link {
+                    let rel = media_sources::relative_to(
+                        &path,
+                        Path::new(s(folder, "path")),
+                        folder["recursive"] == true,
+                    )?;
+                    if let Some(previous) = known.remove(&rel) {
+                        if previous != hash {
+                            return Err("Изменилось содержимое по прежнему пути. Метки и старая запись сохранены.".into());
+                        }
+                        return Ok(Value::Null);
+                    }
+                }
+                let mut duplicates: Vec<Value> = index
+                    .get(hash.as_str())
+                    .into_iter()
+                    .flatten()
+                    .map(|&m| {
+                        let mut entry = m.clone();
+                        entry["marked_count"] =
+                            json!(counts.get(s(m, "id")).copied().unwrap_or_default());
+                        entry
+                    })
+                    .collect();
+                duplicates.sort_by_key(maintenance::trashed);
                 let duplicate_of = seen.get(&hash).cloned();
                 seen.entry(hash.clone()).or_insert(key.clone());
                 Ok(
@@ -225,6 +275,7 @@ impl Engine {
                 )
             })();
             entries.push(match checked {
+                Ok(Value::Null) => continue,
                 Ok(v) => v,
                 Err(error) => {
                     json!({"key":key,"path":path,"filename":filename,"error":error,"duplicates":[]})
@@ -232,7 +283,7 @@ impl Engine {
             });
         }
         Ok(
-            json!({"entries":entries,"tree_id":self.meta("tree_id"),"archive_hash":snapshot_hash(&d)}),
+            json!({"entries":entries,"tree_id":self.meta("tree_id"),"archive_hash":snapshot_hash(&d),"missing":known.keys().collect::<Vec<_>>()}),
         )
     }
     pub(crate) fn import_preview_image(&self, p: &Value) -> Result<Value> {
@@ -270,7 +321,14 @@ impl Engine {
         if entries.len() > MAX_FILES {
             return Err("Слишком много файлов".into());
         }
+        let link = self.link_config(&d, p)?;
+        if let Some(folder) = &link {
+            put(&mut d, FOLDERS, folder.clone());
+        }
         let mut plans: Vec<(PathBuf, String, String, String)> = vec![];
+        let mut existing: BTreeSet<String> = rows(&d, "media")
+            .map(|m| s(m, "sha256").to_owned())
+            .collect();
         let mut added = 0;
         let mut reused = 0;
         let mut restored = 0;
@@ -290,21 +348,20 @@ impl Engine {
                 .canonicalize()
                 .map_err(|e| format!("{}: {e}", s(row, "filename")))?;
             let mime = file_mime(&path);
-            if kind == "photo" && !mime.starts_with("image/") {
-                return Err("Выбран неподдерживаемый формат фотографии".into());
+            if !media_sources::compatible(kind, &path) {
+                return Err("Файл не подходит для выбранного раздела".into());
             }
-            let (hash, _) = hash_file(&path)?;
+            let (hash, size) = hash_file(&path)?;
             if hash != s(row, "sha256") {
                 return Err(format!("Файл изменился после проверки: {}", path.display()));
             }
-            let duplicates = matches(&d, &hash);
-            if action == "add" && !duplicates.is_empty() {
+            if action == "add" && existing.contains(&hash) {
                 return Err("Появился дубликат. Повторите проверку списка.".into());
             }
             if action == "use" || action == "restore" {
-                let found = duplicates
-                    .iter()
-                    .find(|m| s(m, "id") == s(row, "duplicate_id"))
+                let found = d["media"]
+                    .get(s(row, "duplicate_id"))
+                    .filter(|m| s(m, "sha256") == hash)
                     .ok_or("Выбранный дубликат не найден")?;
                 let mid = s(found, "id").to_owned();
                 if maintenance::trashed(found) {
@@ -328,6 +385,7 @@ impl Engine {
                 }
                 continue;
             }
+            existing.insert(hash.clone());
             let filename = path.file_name().unwrap().to_string_lossy().into_owned();
             let extension = ext(&path)?;
             let rel = format!("media/{hash}.{extension}");
@@ -342,7 +400,20 @@ impl Engine {
                 "media",
                 json!({"id":mid,"title":title,"filename":filename,"file":rel,"thumb":"","mime":mime,"sha256":hash,"kind":kind,"description":"","date":"","place":"","source_id":"","created_at":now(),"imported_at":now()}),
             );
-            plans.push((path, rel, hash, mid.clone()));
+            let item = d.get_mut("media").unwrap().get_mut(&mid).unwrap();
+            item["size"] = json!(size);
+            if let Some(folder) = &link {
+                let relative = media_sources::relative_to(
+                    &path,
+                    Path::new(s(folder, "path")),
+                    folder["recursive"] == true,
+                )?;
+                item["file"] = json!("");
+                item["folder_id"] = folder["id"].clone();
+                item["linked_path"] = json!(relative);
+            } else {
+                plans.push((path, rel, hash, mid.clone()));
+            }
             added += 1;
             items.push(json!({"id":mid}));
         }
@@ -363,7 +434,8 @@ impl Engine {
                         .open(&target)
                         .map_err(|e| e.to_string())?;
                     created.push(target.clone());
-                    std::io::copy(&mut input.take(LIMIT + 1), &mut output)
+                    let limit = if kind == "video" { VIDEO_LIMIT } else { LIMIT };
+                    std::io::copy(&mut input.take(limit + 1), &mut output)
                         .map_err(|e| e.to_string())?;
                     output.sync_all().map_err(|e| e.to_string())?;
                     drop(output);
@@ -392,11 +464,20 @@ impl Engine {
                     }
                 }
             }
-            if added + restored > 0 {
-                self.commit(&d, "Добавлены фотографии и документы из списка")?;
+            if added + restored > 0 || link.is_some() {
+                self.commit(
+                    &d,
+                    if link.is_some() {
+                        "Обновлена подключённая папка"
+                    } else if kind == "video" {
+                        "Добавлены видеозаписи"
+                    } else {
+                        "Добавлены фотографии и документы из списка"
+                    },
+                )?;
             }
             Ok(
-                json!({"added":added,"reused":reused,"restored":restored,"skipped":skipped,"items":items}),
+                json!({"added":added,"reused":reused,"restored":restored,"skipped":skipped,"items":items,"folder_id":link.as_ref().map(|v|s(v,"id"))}),
             )
         })();
         if result.is_err() {

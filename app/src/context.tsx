@@ -7,7 +7,8 @@ export type AppContextType = {
   run: <T>(action: () => Promise<T>, message?: string) => Promise<T | undefined>;
   notify: (message: string) => void;
   person: (id: string) => void;
-  photo: (id: string) => void;
+  photo: (id: string, playlist?: string[]) => void;
+  playlist?: string[];
   text: (id: string) => void;
   navigate: (page: string) => void;
   busy: boolean;

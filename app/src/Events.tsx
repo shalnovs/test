@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Images,
   FileText,
+  Film,
   MapPin,
   Plus,
   Edit3,
@@ -25,6 +26,7 @@ import {
   dateSelection,
   placeSelection,
   isPhoto,
+  isVideo,
 } from './materials';
 import { dateSpan, eventSpan, historicalDate, monthDays, type DateSpan } from './eventDates';
 
@@ -50,7 +52,7 @@ export function Events({ calendar = false }: { calendar?: boolean }) {
     .sort((a, b) => (eventSpan(b)?.start || '').localeCompare(eventSpan(a)?.start || ''));
   const photos = archive.data.media.filter(
     (m) =>
-      isPhoto(m) &&
+      (isPhoto(m) || isVideo(m)) &&
       (!pid || archive.data.tags.some((t) => t.media_id === m.id && t.person_id === pid)) &&
       `${m.title} ${m.description} ${m.place}`.toLowerCase().includes(query.toLowerCase()),
   );
@@ -64,6 +66,7 @@ export function Events({ calendar = false }: { calendar?: boolean }) {
   });
   const showEvents = selectedMaterials.events,
     showPhotos = selectedMaterials.photos,
+    showVideos = selectedMaterials.videos,
     showDocuments = selectedMaterials.documents;
   const shift = (step: number) => {
     const [y, m] = month.split('-').map(Number);
@@ -80,7 +83,7 @@ export function Events({ calendar = false }: { calendar?: boolean }) {
           <div className="eyebrow">ХРОНИКА СЕМЬИ</div>
           <h1>{calendar ? 'Календарь' : 'События'}</h1>
           <p>
-            {calendar ? 'Фотографии и события по датам' : 'История семьи: периоды, места, люди и фотографии'}
+            {calendar ? 'События, фото и видео по датам' : 'История семьи: периоды, места, люди и фотографии'}
           </p>
         </div>
         <button className="primary" onClick={() => openEvent?.('new')}>
@@ -139,6 +142,7 @@ export function Events({ calendar = false }: { calendar?: boolean }) {
                 events: es,
                 photos: ps,
                 documents: docs,
+                videos: vs,
               } = selectMaterials(archive.data, {
                 kind: 'date',
                 value: d,
@@ -154,7 +158,7 @@ export function Events({ calendar = false }: { calendar?: boolean }) {
                   key={d}
                   role="gridcell"
                   aria-selected={day === d}
-                  aria-label={`${dateLabel(d)}: событий ${es.length}, фотографий ${ps.length}${docs.length ? `, документов ${docs.length}` : ''}`}
+                  aria-label={`${dateLabel(d)}: событий ${es.length}, фотографий ${ps.length}${vs.length ? `, видео ${vs.length}` : ''}${docs.length ? `, документов ${docs.length}` : ''}`}
                   className={`calendar-day ${d.startsWith(month) ? '' : 'outside'} ${day === d ? 'selected' : ''}`}
                   onClick={() => {
                     if (!d.startsWith(month)) setMonth(d.slice(0, 7));
@@ -176,6 +180,12 @@ export function Events({ calendar = false }: { calendar?: boolean }) {
                       {ps.length}
                     </small>
                   )}
+                  {!!vs.length && (
+                    <small>
+                      <Film size={11} />
+                      {vs.length}
+                    </small>
+                  )}
                   {!!docs.length && (
                     <small>
                       <FileText size={11} />
@@ -193,7 +203,8 @@ export function Events({ calendar = false }: { calendar?: boolean }) {
           <div className="section-title">
             <h2>{day ? dateLabel(day) : 'В выбранном месяце'}</h2>
             <span>
-              {showEvents.length} событий · {showPhotos.length} фотографий · {showDocuments.length} документов
+              {showEvents.length} событий · {showPhotos.length} фотографий · {showVideos.length} видео ·{' '}
+              {showDocuments.length} документов
             </span>
           </div>
         </>
@@ -232,14 +243,14 @@ export function Events({ calendar = false }: { calendar?: boolean }) {
       </div>
       {calendar && (
         <div className="calendar-photos">
-          {[...showPhotos, ...showDocuments].map((m) => (
+          {[...showPhotos, ...showVideos, ...showDocuments].map((m) => (
             <button key={m.id} onClick={() => photo(m.id)}>
               {m.mime?.startsWith('image/') ? (
                 <MediaImage id={m.id} alt={m.title} />
               ) : (
                 <div className="related-file-cover">
-                  <FileText size={30} />
-                  <small>{m.filename}</small>
+                  {isVideo(m) ? <Film size={30} /> : <FileText size={30} />}
+                  <small>{isVideo(m) ? 'Видео' : m.filename}</small>
                 </div>
               )}
               <span>{m.title}</span>
@@ -251,7 +262,9 @@ export function Events({ calendar = false }: { calendar?: boolean }) {
           ))}
         </div>
       )}
-      {!(calendar ? showEvents.length + showPhotos.length + showDocuments.length : events.length) && (
+      {!(calendar
+        ? showEvents.length + showPhotos.length + showVideos.length + showDocuments.length
+        : events.length) && (
         <Empty>
           {calendar
             ? 'В этом периоде пока нет материалов. Выберите другой месяц или добавьте событие.'
@@ -262,7 +275,8 @@ export function Events({ calendar = false }: { calendar?: boolean }) {
         <details className="undated-events">
           <summary>
             Без даты: {events.filter((e) => !eventSpan(e)).length} событий,{' '}
-            {photos.filter((m) => !historicalDate(m.date || '')).length} фотографий
+            {photos.filter((m) => isPhoto(m) && !historicalDate(m.date || '')).length} фотографий,{' '}
+            {photos.filter((m) => isVideo(m) && !historicalDate(m.date || '')).length} видео
           </summary>
           {events
             .filter((e) => !eventSpan(e))

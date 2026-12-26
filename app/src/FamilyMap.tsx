@@ -4,7 +4,7 @@ import { useArchive } from './context';
 import { familyEvents } from './eventData';
 import { Empty } from './components';
 import { api, type Item } from './api';
-import { materialPlaces, isPhoto } from './materials';
+import { materialPlaces, isPhoto, isVideo, isDocument } from './materials';
 
 export { eventPoint, findPlaces, type MapPoint } from './placeData';
 import { eventPoint, findPlaces, placeKey, type MapPoint } from './placeData';
@@ -150,7 +150,7 @@ export function FamilyMap() {
       ? [
           {
             ...g.point,
-            title: `${g.title} · ${g.events.length} событий, ${g.photos.length} фото, ${g.documents.length} документов`,
+            title: `${g.title} · ${g.events.length} событий, ${g.photos.length} фото${g.videos.length ? `, ${g.videos.length} видео` : ''}, ${g.documents.length} документов`,
           },
         ]
       : [],
@@ -163,7 +163,8 @@ export function FamilyMap() {
   };
   const missingEvents = familyEvents(archive.data).filter((e) => !placeKey(e));
   const missingPhotos = archive.data.media.filter(isPhoto).filter((m) => !placeKey(m));
-  const missingDocuments = archive.data.media.filter((m) => !isPhoto(m) && !placeKey(m));
+  const missingVideos = archive.data.media.filter((m) => isVideo(m) && !placeKey(m));
+  const missingDocuments = archive.data.media.filter((m) => isDocument(m) && !placeKey(m));
   return (
     <>
       <div className="page-heading">
@@ -188,8 +189,8 @@ export function FamilyMap() {
           />
           <MapCanvas points={points} selected={selected} center={center} onSelect={choose} />
           <p className="muted">
-            Нажмите на место: откроются события, фотографии и документы. Для названия города без координат
-            используется его однозначно найденный центр.
+            Нажмите на место: откроются события, фотографии, видео и документы. Для названия города без
+            координат используется его однозначно найденный центр.
           </p>
         </section>
         <aside className="map-event-list">
@@ -212,7 +213,8 @@ export function FamilyMap() {
               <span>
                 <strong>{g.title}</strong>
                 <small>
-                  {g.events.length} событий · {g.photos.length} фотографий · {g.documents.length} документов
+                  {g.events.length} событий · {g.photos.length} фотографий{' '}
+                  {g.videos.length ? `· ${g.videos.length} видео ` : ''}· {g.documents.length} документов
                   {!g.point ? ' · без точки на карте' : ''}
                 </small>
               </span>
@@ -222,14 +224,14 @@ export function FamilyMap() {
           <details className="unlocated-materials">
             <summary>
               Без места: {missingEvents.length} событий, {missingPhotos.length} фотографий,{' '}
-              {missingDocuments.length} документов
+              {missingVideos.length} видео, {missingDocuments.length} документов
             </summary>
             {missingEvents.map((e) => (
               <button key={'event:' + e.id} onClick={() => openEvent?.(e.id)}>
                 {e.title}
               </button>
             ))}
-            {[...missingPhotos, ...missingDocuments].map((m) => (
+            {[...missingPhotos, ...missingVideos, ...missingDocuments].map((m) => (
               <UnlocatedPhoto key={m.id} media={m} />
             ))}
           </details>

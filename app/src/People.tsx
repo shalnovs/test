@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
+import { BookContext, skin } from './letopis/Frame';
+import { Spread } from './letopis/Pages';
 import { RelationshipForm } from './RelationshipForm';
 import { Plus, ArrowUpRight, Edit3, Trash2, Check, Link2, Camera, CalendarDays } from 'lucide-react';
 import { api, dateLabel, fullName, years, mentionedPeople, type Item } from './api';
@@ -7,6 +9,8 @@ import { Avatar, Chip, Empty, Field, MediaImage, Modal, PersonPicker, SearchBox 
 import { MediaPicker } from './MediaPicker';
 import { familyEvents } from './eventData';
 import { eventPeriod } from './Events';
+import { isVideo, isPhoto } from './materials';
+import { VideoCover } from './Album';
 export function People() {
   const { archive, person } = useArchive();
   const [q, setQ] = useState('');
@@ -183,12 +187,14 @@ export function PersonForm({ person: original, onClose }: { person?: Item; onClo
 }
 export function PersonPanel({ id, onClose }: { id: string; onClose: () => void }) {
   const { archive, person, photo, text, run, event: openEvent } = useArchive();
+  const reading = useContext(BookContext);
   const [edit, setEdit] = useState(false);
   const [link, setLink] = useState(false);
   const [merge, setMerge] = useState(false);
   const [portraitOpen, setPortraitOpen] = useState(false);
   const d = archive.data;
   const [biographyOpen, setBiographyOpen] = useState(false);
+  const [showAllMedia, setShowAllMedia] = useState(false);
   const p = d.people.find((p) => p.id === id);
   if (!p) return null;
   const relations = d.relationships.filter((r) => r.from_id === id || r.to_id === id);
@@ -208,32 +214,74 @@ export function PersonPanel({ id, onClose }: { id: string; onClose: () => void }
   return (
     <>
       <div className="drawer-backdrop" onClick={onClose} />
-      <aside className="person-drawer">
-        <div className="drawer-top">
-          <span className="eyebrow">КАРТОЧКА ЧЕЛОВЕКА</span>
-          <button onClick={onClose} className="icon-button" title="Закрыть карточку">
-            ×
-          </button>
-        </div>
-        <div className="person-hero">
-          <button
-            className="profile-portrait-button"
-            onClick={() => setPortraitOpen(true)}
-            title="Изменить главное фото профиля"
-          >
-            <Avatar p={p} size="lg" />
-            <span>
-              <Camera size={16} />
-              {p.avatar_id ? 'Изменить фото' : 'Добавить фото'}
-            </span>
-          </button>
-          <h2>{fullName(p)}</h2>
-          <span className="muted">{years(p)}</span>
-          <button className="subtle" onClick={() => setEdit(true)}>
-            <Edit3 size={15} />
-            Изменить
-          </button>
-        </div>
+      <aside
+        className={'person-drawer' + (reading ? ' illuminated' : '')}
+        role="dialog"
+        aria-modal="true"
+        aria-label={fullName(p)}
+      >
+        {reading ? (
+          <div className={skin(reading.theme) + ' card-heading'}>
+            <div id="bio" className="book-person">
+              <button
+                className="tool close"
+                onClick={onClose}
+                title="Закрыть карточку"
+                aria-label="Закрыть карточку"
+              >
+                ×
+              </button>
+              <Spread
+                p={p}
+                onZoom={p.avatar_id ? () => photo(p.avatar_id) : undefined}
+                controls={
+                  <div className="person-control">
+                    <button onClick={() => setEdit(true)}>
+                      <Edit3 size={16} />
+                      Изменить
+                    </button>
+                    <button title="Изменить главное фото профиля" onClick={() => setPortraitOpen(true)}>
+                      <Camera size={16} />
+                      {p.avatar_id ? 'Изменить фото' : 'Добавить фото'}
+                    </button>
+                    <button onClick={() => setLink(true)}>
+                      <Plus size={16} />
+                      Добавить связь
+                    </button>
+                  </div>
+                }
+              />
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="drawer-top">
+              <span className="eyebrow">КАРТОЧКА ЧЕЛОВЕКА</span>
+              <button onClick={onClose} className="icon-button" title="Закрыть карточку">
+                ×
+              </button>
+            </div>
+            <div className="person-hero">
+              <button
+                className="profile-portrait-button"
+                onClick={() => setPortraitOpen(true)}
+                title="Изменить главное фото профиля"
+              >
+                <Avatar p={p} size="lg" />
+                <span>
+                  <Camera size={16} />
+                  {p.avatar_id ? 'Изменить фото' : 'Добавить фото'}
+                </span>
+              </button>
+              <h2>{fullName(p)}</h2>
+              <span className="muted">{years(p)}</span>
+              <button className="subtle" onClick={() => setEdit(true)}>
+                <Edit3 size={15} />
+                Изменить
+              </button>
+            </div>
+          </>
+        )}
         {p.birth_surname && p.birth_surname !== p.surname && (
           <p className="center muted">При рождении: {p.birth_surname}</p>
         )}
@@ -264,7 +312,7 @@ export function PersonPanel({ id, onClose }: { id: string; onClose: () => void }
               {p.autobiography ? 'Изменить' : 'Добавить'}
             </button>
           </div>
-          {p.autobiography ? (
+          {reading && p.autobiography ? null : p.autobiography ? (
             <p className="autobiography-text">{p.autobiography}</p>
           ) : (
             <p className="muted">Рассказ о жизни своими словами.</p>
@@ -325,19 +373,35 @@ export function PersonPanel({ id, onClose }: { id: string; onClose: () => void }
         </section>
         <section>
           <div className="section-title">
-            <h3>Фотографии и документы</h3>
+            <h3>Фотографии, видео и документы</h3>
             <span className="count">{tagged.length}</span>
           </div>
           <div className="person-photos">
-            {tagged.slice(0, 12).map((m) => (
-              <button key={m.id} onClick={() => photo(m.id)} title={m.title}>
-                {m.thumb ? <MediaImage id={m.id} alt={m.title} /> : <span>{m.title}</span>}
+            {tagged.slice(0, showAllMedia ? tagged.length : 12).map((m) => (
+              <button
+                key={m.id}
+                onClick={() =>
+                  photo(
+                    m.id,
+                    tagged.map((v) => v.id),
+                  )
+                }
+                title={m.title}
+                aria-label={m.title}
+              >
+                {isVideo(m) ? (
+                  <VideoCover media={m} />
+                ) : m.thumb || isPhoto(m) ? (
+                  <MediaImage id={m.id} alt={m.title} />
+                ) : (
+                  <span>{m.title}</span>
+                )}
               </button>
             ))}
           </div>
           {tagged.length > 12 && (
-            <button onClick={() => photo(tagged[12].id)}>
-              Ещё {tagged.length - 12} материалов в фотоальбоме
+            <button onClick={() => setShowAllMedia((v) => !v)}>
+              {showAllMedia ? 'Свернуть' : 'Показать все материалы (' + tagged.length + ')'}
             </button>
           )}
         </section>

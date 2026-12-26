@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { PersonSearch } from './PersonSearch';
 import { TrashDialog } from './ArchiveCleanup';
-import { api, downloadMedia, fullName, type Item } from './api';
+import { api, downloadMedia, fullName, releaseMedia, type Item } from './api';
 import { useArchive } from './context';
 import { Empty, Field, MediaImage, Modal, PersonPicker } from './components';
 import { PhotoHotspots } from './PhotoHotspots';
@@ -29,14 +29,18 @@ import { LocationEditor } from './LocationEditor';
 import { MapCanvas } from './FamilyMap';
 import { eventPoint } from './placeData';
 import { dateSpan } from './eventDates';
-import { mediaSpan, spanValue, mediaDateLabel, dateSelection, placeSelection } from './materials';
+import { isVideo, mediaSpan, spanValue, mediaDateLabel, dateSelection, placeSelection } from './materials';
 import { usePhotoZoom } from './usePhotoZoom';
 import './photoUpdates.css';
+import { AlbumNavigation, prettyPath } from './Album';
 
 export function PhotoViewer({ id, onClose }: { id: string; onClose: () => void }) {
   const { archive, run, person, busy, notify, browse, selectPerson } = useArchive();
   const m = archive.data.media.find((m) => m.id === id);
   const tags = archive.data.tags.filter((t) => t.media_id === id);
+  const sourceFolder = archive.media_folders?.find((f) => f.id === m?.folder_id);
+  const [sourceError, setSourceError] = useState('');
+  useEffect(() => () => releaseMedia(id, false), [id]);
   const [mark, setMark] = useState(false);
   const [workflow, setWorkflow] = useState<'known' | 'frame' | 'detect' | null>(null);
   const [highlighted, setHighlighted] = useState('');
@@ -243,6 +247,7 @@ export function PhotoViewer({ id, onClose }: { id: string; onClose: () => void }
       <div className="photo-viewer">
         <div className="photo-workspace">
           <div className="viewer-toolbar">
+            <AlbumNavigation id={id} canMove={!locked && !pending && !mark && !edit && !deleting} />
             <div className="photo-modes" role="group" aria-label="Режим фотографии">
               <button
                 aria-pressed={!mark}
@@ -292,6 +297,16 @@ export function PhotoViewer({ id, onClose }: { id: string; onClose: () => void }
               <Trash2 size={18} />
             </button>
           </div>
+          {sourceFolder && (
+            <p className="media-source-line">
+              Оригинал в папке · {prettyPath(sourceFolder.path)} / {m.linked_path}
+            </p>
+          )}
+          {sourceError && (
+            <p role="alert" className="form-error">
+              {sourceError}
+            </p>
+          )}
           {mark && isImage && (
             <div className="annotation-scenarios" role="group" aria-label="Способ добавления отметки">
               <button
@@ -397,6 +412,7 @@ export function PhotoViewer({ id, onClose }: { id: string; onClose: () => void }
                     <MediaImage
                       id={id}
                       thumb={false}
+                      onUnavailable={setSourceError}
                       alt={m.title}
                       onLoad={(e) => {
                         image.current = e.currentTarget;
@@ -831,17 +847,19 @@ export function MediaForm({ media, onClose }: { media: Item; onClose: () => void
           <Field label="Название" wide>
             <input value={m.title || ''} onChange={(e) => setM({ ...m, title: e.target.value })} />
           </Field>
-          <Field label="Раздел" wide>
-            <select
-              value={m.kind || (m.mime?.startsWith('image/') ? 'photo' : 'document')}
-              onChange={(e) => setM({ ...m, kind: e.target.value })}
-            >
-              <option value="photo" disabled={!m.mime?.startsWith('image/')}>
-                Фотоальбом
-              </option>
-              <option value="document">Документы</option>
-            </select>
-          </Field>
+          {!isVideo(m) && !m.folder_id && (
+            <Field label="Раздел" wide>
+              <select
+                value={m.kind || (m.mime?.startsWith('image/') ? 'photo' : 'document')}
+                onChange={(e) => setM({ ...m, kind: e.target.value })}
+              >
+                <option value="photo" disabled={!m.mime?.startsWith('image/')}>
+                  Фотоальбом
+                </option>
+                <option value="document">Документы</option>
+              </select>
+            </Field>
+          )}
           <Field label="Точность даты">
             <select
               value={m.date_precision}
@@ -887,7 +905,7 @@ export function MediaForm({ media, onClose }: { media: Item; onClose: () => void
           <Field label="Комментарий" wide>
             <textarea
               rows={3}
-              placeholder="Ваши заметки о фотографии или документе"
+              placeholder="Ваши заметки о материале"
               value={m.comment || ''}
               onChange={(e) => setM({ ...m, comment: e.target.value })}
             />

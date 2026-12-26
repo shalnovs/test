@@ -1,0 +1,639 @@
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+body {
+  background: #fffaf0;
+}
+.letopis-shell {
+  display: flex;
+  height: 100dvh;
+  flex-direction: column;
+  isolation: isolate;
+  overflow: hidden;
+}
+.letopis-shell > .sv {
+  height: auto;
+  flex: 1;
+  min-height: 0;
+}
+.letopis-shell > .sv.head-only {
+  height: var(--header);
+  flex: 0 0 var(--header);
+  overflow: visible;
+  position: relative;
+  z-index: 20;
+}
+.sv button {
+  border-radius: 0;
+  letter-spacing: normal;
+}
+.sv button strong {
+  text-align: inherit;
+}
+.sv button:focus-visible {
+  outline: 2px solid #9a3720;
+  outline-offset: 4px;
+}
+.sv .visually-hidden {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.sv span.portrait {
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  position: relative;
+}
+.sv .portrait .monogram {
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(ellipse, #fff4dfb5, #dbad6978),
+    var(--birch) center/cover;
+  width: 100%;
+  height: 100%;
+  font:
+    400 1.4em/1 Monomakh,
+    serif;
+  color: #8e4526;
+}
+.sv .portrait img,
+.sv .portrait > svg,
+.sv .portrait > .image-placeholder {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  object-fit: cover;
+  position: absolute;
+  inset: 0;
+}
+.sv .print-photo .monogram,
+.sv .folio .monogram {
+  font-size: clamp(25px, 4vw, 64px);
+}
+.sv .snapshot {
+  display: block;
+}
+.sv .relative,
+.sv .relative > span + span,
+.sv .print-photo,
+.sv .timeline button,
+.sv .timeline button > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sv .relative strong,
+.sv .relative small {
+  white-space: normal;
+}
+.sv .print-photo strong {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sv #book .cover .lineage.long-title,
+.sv #tree .heading .lineage.long-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.sv #book .cover .lineage.long-title {
+  font-size: clamp(28px, 3.23vw, 57px);
+}
+.sv #tree .heading .lineage.long-title {
+  font-size: 0.75em;
+  max-width: 49vw;
+}
+.sv .passage .overview-person {
+  padding: 0;
+  box-shadow: none;
+  border: 0;
+  background: none;
+  display: block;
+  text-align: left;
+}
+.sv #book .passage .overview-person button {
+  width: auto;
+  max-width: 100%;
+  padding: 0;
+  font-size: 1em;
+  margin: 0;
+  color: var(--ink);
+}
+.sv .passage strong[role='heading'] {
+  font-size: 1.16em;
+}
+.sv .overview-person .relative .portrait {
+  width: 3.7em;
+}
+.sv .book-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 1em 1.45em;
+  margin: 1.7em 0;
+}
+.sv .book-links .primary {
+  font-size: 1em;
+  padding: 0.6em 1.2em;
+}
+.sv .book-links select,
+.sv .book-links input {
+  width: min(90%, 19em);
+  color: var(--ink);
+  padding: 0.55em 0.8em;
+  border: 1px solid #d2ac79;
+  border-radius: 5px;
+  background: #fffdf4;
+  font: inherit;
+}
+.sv .book-links button[aria-pressed='true'] {
+  background: #903622;
+  color: #fff6dc;
+  border-color: #772b1d;
+}
+.sv .book-empty {
+  text-align: center;
+  color: var(--faded);
+  padding: 4em 0;
+}
+.sv .archive-excerpts .book-links {
+  justify-content: flex-start;
+}
+.sv button.book-story {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  margin-bottom: 1.3em;
+  line-height: 1.5;
+}
+.sv .book-story strong {
+  font-weight: 600;
+  font-size: 1.2em;
+}
+.sv .archive-excerpts .snapshot {
+  aspect-ratio: 1.12;
+}
+.sv .timeline .portrait {
+  width: 3.3em;
+}
+.sv #hits {
+  width: min(22em, 84vw);
+  right: 0;
+  left: auto;
+  max-height: 60dvh;
+}
+.sv #hits .relative {
+  display: flex;
+  width: 100%;
+  padding: 0.55em 0.8em;
+}
+.sv .actions-extra {
+  display: flex;
+  gap: 0.6em;
+  position: relative;
+  align-items: center;
+}
+.sv .actions-extra .tool {
+  font-size: 1em;
+  width: auto;
+  padding-inline: 6px;
+}
+.sv .publish-button {
+  white-space: nowrap;
+  color: var(--red);
+  border: 1px solid #cd9c68;
+  border-radius: 4px;
+  padding: 0.58em 0.82em;
+  gap: 4px;
+  background: #fff9ed;
+}
+.sv .publish-button.live::before {
+  content: '';
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #317244;
+}
+.sv .utilities {
+  right: 0;
+  min-width: min(92vw, 435px);
+  max-height: calc(100dvh - var(--header) - 20px);
+}
+.sv .utilities > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-bottom: 1px solid #dbbd928c;
+}
+.sv .utilities > button {
+  color: var(--red);
+}
+.sv .utilities small {
+  display: block;
+  color: #8b6546;
+  padding: 0.7em;
+  border-top: 1px solid #d3aa6e77;
+  font-size: 0.86em;
+}
+.desktop .sv #top {
+  gap: 1.2vw;
+  padding-inline: clamp(14px, 2.5vw, 64px);
+}
+.desktop .sv #nav {
+  gap: clamp(14px, 1.8vw, 40px);
+}
+.desktop .sv #nav button {
+  font-size: clamp(17px, 1.32vw, 26px);
+}
+.desktop .sv #top > .brand {
+  width: auto;
+  padding: 0;
+  border-radius: 0;
+  font-size: clamp(26px, 2.18vw, 46px);
+  box-shadow: none;
+}
+.sv #top > .brand {
+  margin: 0;
+}
+.sv #top > .brand .emblem {
+  display: block;
+  flex: none;
+}
+.sv .finder #query {
+  margin: 0;
+  box-shadow: none;
+}
+.sv .finder.active {
+  z-index: 23;
+}
+.sv .finder .open-search {
+  width: 2.25em;
+}
+.sv #family {
+  transform-origin: 0 0;
+  --portrait: 120px;
+  --plaque: 238px;
+  --face: 118px;
+  --name: 20px;
+  --year: 16px;
+  --label-h: 58px;
+  pointer-events: none;
+}
+.sv #family .medal,
+.sv #family .nameplate {
+  display: flex;
+  pointer-events: auto;
+  gap: 0;
+  border: 0;
+  background: none;
+  padding: 0;
+}
+.sv #family .nameplate strong {
+  display: block;
+  max-width: 91%;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  line-height: 1.22;
+}
+.sv #family .person .portrait {
+  position: absolute;
+  inset: 9%;
+  border-radius: 50%;
+}
+.sv #family .portrait .monogram {
+  font-size: 39px;
+}
+.sv #family .medal svg {
+  pointer-events: none;
+}
+.sv #family .medal > svg:first-child {
+  z-index: 0;
+}
+.sv #family .medal .portrait {
+  z-index: 1;
+}
+.sv #family .medal > svg.finial {
+  z-index: 2;
+}
+.sv #family .person .nameplate {
+  isolation: isolate;
+}
+.sv #family .person.current .nameplate,
+.sv #family .person:hover .nameplate {
+  color: #fff5d9;
+}
+.sv #family .nameplate:hover small {
+  color: #fff0c6;
+}
+.sv #family img {
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+.sv #links {
+  height: 1px;
+  width: 1px;
+  overflow: visible;
+}
+.sv #view {
+  inset: clamp(84px, 16%, 180px) 0 clamp(55px, 9%, 108px);
+}
+.sv #tree .scripture {
+  pointer-events: none;
+}
+.sv #tree .title-area .bird {
+  width: var(--wing);
+}
+.sv #modes {
+  min-width: 15em;
+  left: 0;
+  max-width: 85vw;
+}
+.sv .tree-empty {
+  position: absolute;
+  inset: 40% 0 auto;
+  text-align: center;
+}
+.sv .tree-empty p {
+  margin-bottom: 1.2em;
+}
+.sv #tree .paper-tools {
+  gap: 0.55em;
+}
+.sv .book-person {
+  width: min(950px, 94vw);
+  max-height: 92dvh;
+  overflow: auto;
+  background: var(--paper);
+  border: 1px solid #bf975a;
+  outline: 1px solid #d8b9749e;
+  outline-offset: -7px;
+  position: relative;
+  box-shadow: 0 18px 65px #412a1636;
+}
+.sv .book-person .snapshot {
+  width: min(94%, 236px);
+  aspect-ratio: 0.84;
+}
+.sv .book-person .folio .portrait {
+  aspect-ratio: auto;
+}
+.sv .book-person .big-title {
+  overflow-wrap: anywhere;
+}
+.sv .story {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  max-height: 38dvh;
+  overflow: auto;
+}
+.sv .spread article {
+  min-width: 0;
+  position: relative;
+}
+.sv .spread .town {
+  overflow-wrap: anywhere;
+}
+.sv .book-person .folio {
+  justify-content: flex-start;
+  padding-top: clamp(38px, 7vh, 82px);
+}
+.sv .book-person .close {
+  width: 36px;
+  height: 36px;
+}
+.sv .book-person .subhead {
+  white-space: nowrap;
+  font-size: 1em;
+}
+.sv .book-person .related {
+  grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr));
+}
+.sv .book-person .folio .primary {
+  white-space: nowrap;
+  font-size: clamp(14px, 1.18vw, 18px);
+  padding: 0.8em 1.1em;
+}
+.sv .book-person .tool.close {
+  color: var(--red);
+}
+.sv.book-overlay {
+  position: fixed;
+  z-index: 110;
+  inset: 0;
+  background: #321b105e;
+  align-items: center;
+  justify-content: center;
+  backdrop-filter: blur(3px);
+}
+.sv .tool.close {
+  font-size: 1.2em;
+}
+.sv .reading-article {
+  position: relative;
+  max-width: 670px;
+  width: 92vw;
+  background: var(--paper);
+  padding: 44px;
+  max-height: 90dvh;
+  overflow: auto;
+  border: 1px solid #bc9359;
+}
+.sv .reading-article p {
+  margin: 1em 0;
+  white-space: pre-line;
+  line-height: 1.6;
+}
+.sv .reading-article h2,
+.sv .unlock h1 {
+  font:
+    400 clamp(26px, 3vw, 38px) / 1.2 Monomakh,
+    Georgia,
+    serif;
+}
+.sv .reading-article .related {
+  margin-block: 1.2em;
+}
+.sv .reading-article .story-photo {
+  display: block;
+  max-width: 100%;
+  max-height: 64dvh;
+  margin: auto;
+}
+.sv .reading-article.photograph {
+  max-width: min(96vw, 1160px);
+  text-align: center;
+}
+.sv .photograph .slide {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.sv .photograph .slide img {
+  max-width: 86%;
+  object-fit: contain;
+}
+.sv .photograph .slide .tool {
+  flex: none;
+}
+.sv .passage strong {
+  display: block;
+}
+.sv .unlock {
+  max-width: 410px;
+  width: 90vw;
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 18px;
+  color: var(--ink);
+  background: var(--paper);
+  padding: 34px;
+  border: 1px solid #bd9556;
+  box-shadow: var(--floating);
+}
+.sv .unlock .bird {
+  width: 65%;
+  margin: auto;
+}
+.sv .unlock input {
+  width: 100%;
+  padding: 10px;
+  background: white;
+  border: 1px solid #cd9c68;
+  border-radius: 3px;
+}
+.sv .unlock [role='alert'] {
+  color: var(--red);
+}
+@media (max-width: 1430px) {
+  .desktop .sv #nav .icon {
+    display: none;
+  }
+  .desktop .sv .more span {
+    display: none;
+  }
+  .desktop .sv #top .finder {
+    width: clamp(185px, 15.8vw, 230px);
+  }
+}
+@media (max-width: 1170px) {
+  .desktop .sv #top .publish-button span {
+    display: none;
+  }
+  .desktop .sv #top .finder:not(.active) {
+    width: var(--block);
+  }
+  .desktop .sv #top .finder:not(.active) #query {
+    padding: 0;
+  }
+  .desktop .sv #top .finder.active {
+    position: absolute;
+    right: 130px;
+    top: 12px;
+    width: min(350px, 65vw);
+  }
+  .sv #tree .paper-tools .frame span {
+    display: none;
+  }
+}
+@media (max-width: 940px) {
+  .desktop .sv #top > .brand {
+    font-size: 24px;
+  }
+  .desktop .sv #nav {
+    gap: 10px;
+  }
+  .sv .publish-button {
+    padding: 0.48em;
+  }
+  .sv #tree .branches .choose span,
+  .sv #tree .branches .choose .caret {
+    display: none;
+  }
+  .sv .actions-extra .tool.more .icon {
+    display: none;
+  }
+  .sv .actions-extra .tool.more span {
+    display: block;
+  }
+}
+@media (max-width: 679px) {
+  .sv #book .inner .heading .bird {
+    max-width: 18vw;
+  }
+  .sv .book-person .snapshot {
+    width: 120px;
+  }
+  .sv .book-person .folio {
+    padding: 30px 10% 15px;
+  }
+  .sv #tree .title-area .heading .lineage {
+    font-size: clamp(17px, 5.85vw, 34px);
+  }
+  .sv #tree .title-area .heading .lineage.long-title {
+    font-size: clamp(15px, 4vw, 24px);
+  }
+  .sv #tree .title-area .bird {
+    display: none;
+  }
+  .sv .book-person .related {
+    grid-template-columns: 1fr 1fr;
+  }
+  .sv .story {
+    max-height: none;
+  }
+  .sv .reading-article {
+    padding: 54px 18px 30px;
+  }
+  .sv .reading-article .related {
+    grid-template-columns: 1fr;
+  }
+  .sv .book-links {
+    gap: 0.8em;
+  }
+  .sv #top .finder {
+    margin-left: auto;
+  }
+  .sv .graph-entry {
+    display: none;
+  }
+  .sv .utilities > div {
+    grid-template-columns: 1fr;
+  }
+  .sv .timeline time {
+    font-size: 14px;
+  }
+  .sv .book-person .folio .primary {
+    font-size: 14px;
+  }
+}
+@media print {
+  .letopis-shell,
+  .letopis-shell > .sv {
+    height: 100%;
+    overflow: visible;
+  }
+  .sv #tree .branches,
+  .sv #tree .paper-tools,
+  .sv #top,
+  .sv #tree .display-tools,
+  .sv #tree .zoom {
+    display: none !important;
+  }
+  .sv #book {
+    overflow: visible;
+  }
+}

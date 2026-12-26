@@ -2,6 +2,21 @@ use family_core::{initialize_seed, Engine};
 use serde_json::json;
 use tempfile::TempDir;
 #[test]
+fn public_install_starts_empty_and_keeps_an_existing_archive() {
+    let tmp = TempDir::new().unwrap();
+    let seed = tmp.path().join("absent-seed");
+    let target = tmp.path().join("installed");
+    assert!(!initialize_seed(&target, &seed).unwrap());
+    {
+        let mut engine = Engine::open(&target).unwrap();
+        assert!(engine.data().unwrap().values().all(|items| items.is_empty()));
+        engine.call("save", json!({"kind":"people","record":{"id":"own-person","given_name":"Тест"}})).unwrap();
+    }
+    assert!(!initialize_seed(&target, &seed).unwrap());
+    let engine = Engine::open(&target).unwrap();
+    assert_eq!(engine.data().unwrap()["people"]["own-person"]["given_name"], "Тест");
+}
+#[test]
 fn first_install_copies_seed_and_preserves_later_edits() {
     let tmp = TempDir::new().unwrap();
     let seed = tmp.path().join("seed");

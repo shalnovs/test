@@ -10,9 +10,9 @@ function readView(tree: string): FamilyView {
   return 'graph';
 }
 
-export function useFamilyView(tree: string) {
+export function useFamilyView(tree: string, initial?: FamilyView) {
   const [choice, setChoice] = useState<{ tree: string; view: FamilyView }>();
-  const view = choice?.tree === tree ? choice.view : readView(tree);
+  const view = choice?.tree === tree ? choice.view : (initial ?? readView(tree));
   const selectView = (view: FamilyView) => {
     setChoice({ tree, view });
     try {

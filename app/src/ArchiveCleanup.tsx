@@ -53,9 +53,15 @@ export function TrashDialog({
           <p>
             Выбрано материалов: <strong>{ids.length}</strong>.{' '}
             {permanent
-              ? 'Оригиналы, подписи и отметки будут удалены без возможности восстановления из корзины или истории изменений.'
+              ? 'Копии в архиве, подписи и отметки будут удалены без возможности восстановления из корзины или истории изменений.'
               : 'Их можно будет восстановить из корзины.'}
           </p>
+          {kind === 'media' &&
+            ids.some((id) =>
+              (permanent ? archive.trash?.media : archive.data.media)?.some(
+                (m) => m.id === id && m.folder_id,
+              ),
+            ) && <p>Исходные файлы в подключённых папках останутся на диске.</p>}
           {(preview.people.length > 0 || preview.tags > 0) && (
             <div className="deletion-warning" role="alert">
               <AlertTriangle size={22} />
@@ -64,9 +70,9 @@ export function TrashDialog({
                 <p>
                   {preview.people.length
                     ? preview.people.map(fullName).join(', ')
-                    : 'На фотографиях есть ещё не подписанные отметки.'}
+                    : 'У материалов есть ещё не подписанные отметки.'}
                 </p>
-                {preview.tags > 0 && <small>Отметок на фотографиях: {preview.tags}.</small>}
+                {preview.tags > 0 && <small>Отметок людей: {preview.tags}.</small>}
               </div>
             </div>
           )}
@@ -289,7 +295,7 @@ export function ArchiveCleanup() {
                 setSelected([]);
               }}
             >
-              <option value="media">Фотографии и документы</option>
+              <option value="media">Фотографии, видео и документы</option>
               <option value="texts">Тексты</option>
             </select>
             <SearchBox value={query} onChange={setQuery} placeholder="Найти в корзине" />

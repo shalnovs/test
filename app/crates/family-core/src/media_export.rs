@@ -104,7 +104,10 @@ impl Engine {
             let mut document=String::from("<!doctype html><html lang=\"ru\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'\"><title>Семейные фотографии</title><style>body{font:16px system-ui,sans-serif;color:#243e31;background:#f6f5ef;max-width:1100px;margin:40px auto;padding:0 20px}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:24px}article{padding:16px;background:white;border:1px solid #dce3d8;border-radius:12px;break-inside:avoid}img{width:100%;height:300px;object-fit:contain;background:#eef0e9}h2{font-size:19px;margin:14px 0 8px}p{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}small{color:#657564}a{color:#356d4c}.meta{font-size:14px}footer{margin:28px 0;color:#657564}@media print{body{margin:0}main{display:block}article{margin-bottom:20px}img{height:350px}}</style></head><body><h1>Семейные фотографии</h1><p>Оригиналы находятся в папке photos. Нажмите на фотографию, чтобы открыть её целиком.</p><main>");
             let mut sheet=String::from("\u{feff}Файл;Название;Дата фотографии;Место;Люди;Описание;Комментарий;Исходное имя\r\n");
             for (index, m) in media.iter().enumerate() {
-                let source = self.safe_file(s(m, "file"))?;
+                if !s(m, "mime").starts_with("image/") {
+                    return Err("Выберите фотографии для выгрузки".into());
+                }
+                let source = self.original(&d, m)?;
                 let extension = source
                     .extension()
                     .and_then(|v| v.to_str())

@@ -1,4 +1,4 @@
-import { invoke, isTauri } from '@tauri-apps/api/core';
+import { convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core';
 export type Item = Record<string, any> & { id: string };
 export type ArchiveData = {
   people: Item[];
@@ -11,7 +11,17 @@ export type ArchiveData = {
   facts: Item[];
   events?: Item[];
 };
+export type MediaKind = 'photo' | 'video' | 'document';
+export type LinkedFolder = {
+  id: string;
+  path: string;
+  name: string;
+  recursive: boolean;
+  kind: 'photo' | 'video';
+};
+export type LinkRequest = Pick<LinkedFolder, 'path' | 'recursive'> & { id?: string };
 export type Archive = {
+  media_folders?: LinkedFolder[];
   data: ArchiveData;
   tree_id: string;
   title: string;
@@ -60,23 +70,26 @@ export function mentionedPeople(v: any): string[] {
   return [...ids];
 }
 const mediaCache = new Map<string, Promise<string>>();
+const thumbnailCache = new Map<string, Promise<string>>();
 export function clearMedia() {
   mediaCache.clear();
+  thumbnailCache.clear();
 }
 export function releaseMedia(id: string, thumb = false) {
-  mediaCache.delete(id + ':' + thumb);
+  (thumb ? thumbnailCache : mediaCache).delete(id);
 }
 export function mediaUrl(id: string, thumbnail = true): Promise<string> {
-  const key = id + ':' + thumbnail;
-  if (!mediaCache.has(key))
-    mediaCache.set(
-      key,
-      api<string>('media_data', { id, thumbnail }).catch((e) => {
-        mediaCache.delete(key);
-        throw e;
-      }),
-    );
-  return mediaCache.get(key)!;
+  const cache = thumbnail ? thumbnailCache : mediaCache;
+  const pending =
+    cache.get(id) ??
+    api<string>('media_data', { id, thumbnail }).catch((e) => {
+      if (cache.get(id) === pending) cache.delete(id);
+      throw e;
+    });
+  cache.delete(id);
+  cache.set(id, pending);
+  if (cache.size > (thumbnail ? 160 : 4)) cache.delete(cache.keys().next().value!);
+  return pending;
 }
 export async function pickFile(
   save = false,
@@ -110,19 +123,41 @@ export async function chooseDirectory(title: string): Promise<string | null> {
   }
   return window.prompt(title);
 }
-export async function chooseMediaFiles(documents = false): Promise<string[] | null> {
+export const videoExtensions = [
+  'mp4',
+  'm4v',
+  'mov',
+  'webm',
+  'ogv',
+  'mkv',
+  'avi',
+  'mpg',
+  'mpeg',
+  'wmv',
+  'mts',
+  'm2ts',
+  '3gp',
+  'flv',
+];
+export const localVideoUrl = (tree: string, id: string) =>
+  isTauri()
+    ? convertFileSrc('stream', 'familyvideo') + '?' + new URLSearchParams({ tree, id }).toString()
+    : '';
+export async function chooseMediaFiles(documents = false, videos = false): Promise<string[] | null> {
   if (!isTauri()) return null;
   const { open } = await import('@tauri-apps/plugin-dialog');
   const value = await open({
     multiple: true,
-    title: documents ? 'Выберите документы' : 'Выберите фотографии',
+    title: documents ? 'Выберите документы' : videos ? 'Выберите видеозаписи' : 'Выберите фотографии',
     ...(documents
       ? {}
       : {
           filters: [
             {
-              name: 'Фотографии',
-              extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'tif', 'tiff', 'heic', 'heif', 'avif'],
+              name: videos ? 'Видеозаписи' : 'Фотографии',
+              extensions: videos
+                ? videoExtensions
+                : ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'tif', 'tiff', 'heic', 'heif', 'avif'],
             },
           ],
         }),

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, FileText, X, ChevronDown } from 'lucide-react';
-import { api, fileBase64, thumbnail, type Item } from './api';
+import { api, clearMedia, fileBase64, thumbnail, type Item, type MediaKind, type LinkRequest } from './api';
 import { useArchive } from './context';
 import { Modal, MediaImage } from './components';
 import './photoUpdates.css';
@@ -68,7 +68,9 @@ export function BatchDuplicateDialog({
   rows,
   tree,
   onDone,
+  linking = false,
 }: {
+  linking?: boolean;
   rows: ImportRow[];
   tree: string;
   onDone: (choices: Record<string, Choice> | null) => void;
@@ -150,7 +152,9 @@ export function BatchDuplicateDialog({
                             {m.title || m.filename}
                           </option>
                         ))}
-                        <option value="copy">Добавить отдельную копию</option>
+                        <option value="copy">
+                          {linking ? 'Добавить отдельную ссылку на файл' : 'Добавить отдельную копию'}
+                        </option>
                       </>
                     ) : (
                       <option value="add">Добавить</option>
@@ -223,7 +227,7 @@ export function BatchDuplicateDialog({
           disabled={!!waiting}
           onClick={() => onDone(choices as Record<string, Choice>)}
         >
-          Применить решения и загрузить
+          {linking ? 'Применить решения и подключить' : 'Применить решения и загрузить'}
         </button>
       </footer>
     </Modal>
@@ -232,7 +236,7 @@ export function BatchDuplicateDialog({
 
 export function useBatchMediaImport() {
   const { archive } = useArchive();
-  const [review, setReview] = useState<{ rows: ImportRow[]; tree: string } | null>(null);
+  const [review, setReview] = useState<{ rows: ImportRow[]; tree: string; linking: boolean } | null>(null);
   const [progress, setProgress] = useState('');
   const resolver = useRef<((choices: Record<string, Choice> | null) => void) | null>(null);
   const live = useRef(true),
@@ -252,13 +256,17 @@ export function useBatchMediaImport() {
     setReview(null);
     setProgress('');
   }, [archive.tree_id]);
-  const choose = async (rows: ImportRow[], tree: string): Promise<Record<string, Choice> | null> => {
+  const choose = async (
+    rows: ImportRow[],
+    tree: string,
+    linking = false,
+  ): Promise<Record<string, Choice> | null> => {
     if (!live.current || activeTree.current !== tree) return null;
     if (!rows.some((r) => r.duplicates.length || r.duplicate_of || r.error))
       return defaults(rows) as Record<string, Choice>;
     return new Promise((resolve) => {
       resolver.current = resolve;
-      setReview({ rows, tree });
+      setReview({ rows, tree, linking });
     });
   };
   const complete = (value: Record<string, Choice> | null) => {
@@ -267,34 +275,41 @@ export function useBatchMediaImport() {
     setReview(null);
     done?.(value);
   };
-  const importPaths = async (paths: string[], kind: 'photo' | 'document'): Promise<Stats> => {
+  const importPaths = async (paths: string[], kind: MediaKind, link?: LinkRequest): Promise<Stats> => {
     const tree = archive.tree_id;
     const blank: Stats = { added: 0, reused: 0, restored: 0, skipped: 0, items: [], errors: [] };
     try {
-      if (!paths.length) return blank;
+      if (!paths.length && !link) return blank;
       setProgress(`Проверяем содержимое ${paths.length} файлов…`);
-      const preview = await api<{ entries: ImportRow[]; tree_id: string; archive_hash: string }>(
-        'preview_media_batch',
-        { tree_id: tree, paths, kind },
-      );
-      const decisions = await choose(preview.entries, tree);
+      const preview = await api<{
+        entries: ImportRow[];
+        tree_id: string;
+        archive_hash: string;
+        missing?: string[];
+      }>('preview_media_batch', { tree_id: tree, paths, kind, ...(link ? { link } : {}) });
+      const decisions = await choose(preview.entries, tree, !!link);
       if (!decisions || !live.current || activeTree.current !== tree) return { ...blank, cancelled: true };
-      setProgress('Копируем выбранные файлы в архив…');
+      setProgress(link ? 'Сохраняем ссылки на файлы…' : 'Копируем выбранные файлы в архив…');
       const result = await api<Stats>('import_media_batch', {
         tree_id: tree,
         archive_hash: preview.archive_hash,
         kind,
+        ...(link ? { link } : {}),
         entries: preview.entries.map((row) => ({ ...row, ...decisions[row.key], duplicates: undefined })),
       });
+      if (link) clearMedia();
       return {
         ...result,
-        errors: preview.entries.filter((r) => r.error).map((r) => `${r.filename}: ${r.error}`),
+        errors: [
+          ...preview.entries.filter((r) => r.error).map((r) => `${r.filename}: ${r.error}`),
+          ...(preview.missing || []).map((file) => 'Файл не найден, карточка сохранена — ' + file),
+        ],
       };
     } finally {
       if (live.current) setProgress('');
     }
   };
-  const importFiles = async (files: File[], kind: 'photo' | 'document'): Promise<Stats> => {
+  const importFiles = async (files: File[], kind: MediaKind): Promise<Stats> => {
     const tree = archive.tree_id;
     const stats: Stats = { added: 0, reused: 0, restored: 0, skipped: 0, items: [], errors: [] };
     const rows: ImportRow[] = [];
@@ -374,7 +389,12 @@ export function useBatchMediaImport() {
     importFiles,
     progress,
     duplicateDialog: review ? (
-      <BatchDuplicateDialog rows={review.rows} tree={review.tree} onDone={complete} />
+      <BatchDuplicateDialog
+        rows={review.rows}
+        tree={review.tree}
+        onDone={complete}
+        linking={review.linking}
+      />
     ) : null,
   };
 }

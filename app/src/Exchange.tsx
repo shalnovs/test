@@ -156,7 +156,7 @@ function ExportBranch() {
           )}
           <label className="check-row">
             <input type="checkbox" checked={media} onChange={(e) => setMedia(e.target.checked)} />
-            Фотографии, документы и отметки
+            Фотографии, видео, документы и отметки
           </label>
           <label className="check-row">
             <input type="checkbox" checked={texts} onChange={(e) => setTexts(e.target.checked)} />
@@ -164,8 +164,8 @@ function ExportBranch() {
           </label>
           <p className="muted small">
             Материнская и отцовская линии включают выбранного человека, соответствующего родителя и его
-            предков. Включённые фотографии и тексты передаются целиком; сведения о других людях могут
-            оставаться в самом содержимом.
+            предков. При передаче материалов в ветку войдут копии файлов из подключённых папок и ссылки на
+            интернет-видео. Сведения о других людях могут оставаться в самом содержимом.
           </p>
           <button className="primary" disabled={!chosen.length || busy} onClick={exportNow}>
             <Download size={18} />

@@ -1,4 +1,4 @@
-import { dateLabel, fullName, type ArchiveData, type Item } from './api';
+import { dateLabel, fullName, videoExtensions, type ArchiveData, type Item } from './api';
 import { familyEvents, eventsForRange } from './eventData';
 import { dateSpan, historicalDate, eventSpan, intersects, type DateSpan } from './eventDates';
 import { eventPoint, placeKey, type MapPoint } from './placeData';
@@ -7,8 +7,16 @@ export type MaterialSelection = (
   | { kind: 'date'; value: string; end?: string }
   | { kind: 'place'; key: string; title: string }
 ) & { personId?: string; query?: string };
+export const isVideo = (m: Item) =>
+  m.kind === 'video' ||
+  !!m.mime?.startsWith('video/') ||
+  !!m.video_url ||
+  (!!m.filename &&
+    !m.mime?.startsWith('image/') &&
+    videoExtensions.includes(m.filename.split('.').pop()?.toLowerCase()));
 export const isPhoto = (m: Item) =>
-  m.kind === 'document' ? false : m.kind === 'photo' || !!m.mime?.startsWith('image/');
+  !isVideo(m) && m.kind !== 'document' && (m.kind === 'photo' || !!m.mime?.startsWith('image/'));
+export const isDocument = (m: Item) => !isVideo(m) && !isPhoto(m);
 export const mediaSpan = (m: Item) => historicalDate(m.date || '');
 export const spanValue = (span: DateSpan) =>
   span.start.slice(0, span.precision === 'day' ? 10 : span.precision === 'month' ? 7 : 4);
@@ -90,7 +98,8 @@ export function selectMaterials(data: ArchiveData, selection: MaterialSelection)
   return {
     events,
     photos: materials.filter(isPhoto),
-    documents: materials.filter((m) => !isPhoto(m)),
+    videos: materials.filter(isVideo),
+    documents: materials.filter(isDocument),
     linked,
   };
 }
@@ -100,6 +109,7 @@ export type MaterialPlace = {
   point: MapPoint | null;
   events: Item[];
   photos: Item[];
+  videos: Item[];
   documents: Item[];
 };
 export function materialPlaces(data: ArchiveData, query = ''): MaterialPlace[] {
@@ -108,7 +118,8 @@ export function materialPlaces(data: ArchiveData, query = ''): MaterialPlace[] {
     const selection = placeSelection(record);
     if (!selection || selection.kind !== 'place' || groups.has(selection.key)) continue;
     const items = selectMaterials(data, { ...selection, query });
-    if (!items.events.length && !items.photos.length && !items.documents.length) continue;
+    if (!items.events.length && !items.photos.length && !items.videos.length && !items.documents.length)
+      continue;
     const point = eventPoint(record);
     groups.set(selection.key, {
       key: selection.key,

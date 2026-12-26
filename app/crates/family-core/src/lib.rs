@@ -18,10 +18,12 @@ mod maintenance;
 mod media_export;
 mod media_files;
 mod media_import;
+mod media_sources;
 mod photo_caption;
 mod purge;
 mod recognition;
 mod relatives;
+pub mod video_download;
 
 pub type Result<T> = std::result::Result<T, String>;
 pub type Data = BTreeMap<String, BTreeMap<String, Value>>;
@@ -267,6 +269,7 @@ pub fn validate(d: &Data) -> Result<()> {
         }
     }
     for media in rows(d, "media") {
+        media_sources::validate_source(d, media)?;
         // Legacy free-form dates stay readable. Edited dates carry explicit precision.
         if let Some(precision) = media.get("date_precision") {
             let precision = precision.as_str().unwrap_or("");
@@ -473,6 +476,9 @@ impl Engine {
         engine.drain_file_deletions()?;
         Ok(engine)
     }
+    pub fn tree_id(&self) -> String {
+        self.meta("tree_id")
+    }
     fn meta(&self, key: &str) -> String {
         self.conn
             .query_row("SELECT value FROM meta WHERE key=?1", [key], |r| r.get(0))
@@ -601,10 +607,15 @@ impl Engine {
             return Err("Файл изменился после проверки дублей".into());
         }
         let requested_kind = s(p, "kind");
-        if !requested_kind.is_empty() && !["photo", "document"].contains(&requested_kind) {
-            return Err("Выберите фотоальбом или документы".into());
+        if !requested_kind.is_empty() && !["photo", "document", "video"].contains(&requested_kind) {
+            return Err("Выберите фотоальбом, видеоальбом или документы".into());
         }
-        let media_kind = if requested_kind == "document" || !s(p, "mime").starts_with("image/") {
+        let detected = media_files::file_mime(Path::new(s(p, "filename")));
+        let media_kind = if detected.starts_with("video/") {
+            "video"
+        } else if requested_kind == "video" {
+            return Err("Выберите поддерживаемый видеофайл".into());
+        } else if requested_kind == "document" || !s(p, "mime").starts_with("image/") {
             "document"
         } else {
             "photo"
@@ -669,7 +680,7 @@ impl Engine {
         put(
             &mut d,
             "media",
-            json!({"id":mid,"title":p.get("title").and_then(Value::as_str).unwrap_or(filename),"filename":filename,"file":rel,"thumb":thumb,"mime":s(p,"mime"),"sha256":hash,"kind":media_kind,"description":"","date":"","place":"","source_id":"","created_at":now()}),
+            json!({"id":mid,"title":p.get("title").and_then(Value::as_str).unwrap_or(filename),"filename":filename,"file":rel,"thumb":thumb,"mime":if media_kind=="video" {detected} else {s(p,"mime")},"sha256":hash,"kind":media_kind,"description":"","date":"","place":"","source_id":"","created_at":now()}),
         );
         self.commit(&d, "Добавлен файл в архив")?;
         Ok(json!({"id":mid}))
@@ -696,6 +707,23 @@ impl Engine {
                     merged[k] = val.clone();
                 }
                 v = merged;
+            }
+        }
+        if kind == "media" {
+            let previous = d["media"].get(&key);
+            for field in ["folder_id", "linked_path", "video_url"] {
+                if v.get(field) != previous.and_then(|m| m.get(field)) {
+                    return Err("Источник материала можно задать только при добавлении или подключении папки.".into());
+                }
+            }
+            if let Some(old) = previous {
+                if !s(old, "folder_id").is_empty() || s(old, "kind") == "video" {
+                    for field in ["file", "thumb", "mime", "sha256", "size", "kind"] {
+                        if v.get(field) != old.get(field) {
+                            return Err("Нельзя изменять источник материала в карточке.".into());
+                        }
+                    }
+                }
             }
         }
         put(&mut d, kind, v);
@@ -971,7 +999,7 @@ impl Engine {
                 mids.extend(all["media"].keys().cloned());
             }
             for m in rows(&all, "media").filter(|v| mids.contains(s(v, "id"))) {
-                put(&mut d, "media", m.clone());
+                put(&mut d, "media", Self::package_media(m)?);
             }
             if mode == "all" {
                 for t in rows(&all, "tags") {
@@ -1045,41 +1073,87 @@ impl Engine {
                 "Файл уже существует. Выберите новое имя, чтобы сохранить предыдущую копию.".into(),
             );
         }
-        let temp = path.with_extension(format!("{}.tmp", id()));
-        let file = fs::File::create(&temp).map_err(|e| e.to_string())?;
-        let mut z = ZipWriter::new(file);
-        let opt = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-        z.start_file("manifest.json", opt)
-            .map_err(|e| e.to_string())?;
-        z.write_all(&serde_json::to_vec(&package).unwrap())
-            .map_err(|e| e.to_string())?;
-        let mut files = BTreeSet::new();
+        let all = self.data()?;
+        let mut sources = BTreeMap::new();
         for m in rows(&package.data, "media") {
-            for key in ["file", "thumb"] {
-                if !s(m, key).is_empty() {
-                    files.insert(s(m, key).to_string());
+            if let Some(original) = all["media"]
+                .get(s(m, "id"))
+                .filter(|v| !s(v, "folder_id").is_empty())
+            {
+                sources.insert(
+                    s(m, "file").to_owned(),
+                    self.file_for_export(&all, original)?,
+                );
+            }
+        }
+        let temp = path.with_extension(format!("{}.tmp", id()));
+        let export_result = (|| -> Result<()> {
+            let file = fs::File::create(&temp).map_err(|e| e.to_string())?;
+            let mut z = ZipWriter::new(file);
+            let opt =
+                SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+            z.start_file("manifest.json", opt)
+                .map_err(|e| e.to_string())?;
+            z.write_all(&serde_json::to_vec(&package).unwrap())
+                .map_err(|e| e.to_string())?;
+            let mut files = BTreeSet::new();
+            for m in rows(&package.data, "media") {
+                for key in ["file", "thumb"] {
+                    if !s(m, key).is_empty() {
+                        files.insert(s(m, key).to_string());
+                    }
                 }
             }
-        }
-        for rel in files {
-            let src = self.safe_file(&rel)?;
-            if !src.exists() {
-                return Err(format!("Не найден файл: {rel}"));
+            for rel in files {
+                let src = match sources.get(&rel) {
+                    Some(path) => path.clone(),
+                    None => self.safe_file(&rel)?,
+                };
+                if !src.exists() {
+                    return Err(format!("Не найден файл: {rel}"));
+                }
+                let mut input = fs::File::open(src).map_err(|e| e.to_string())?;
+                let size = input.metadata().map_err(|e| e.to_string())?.len();
+                z.start_file(&rel, opt.large_file(size >= u32::MAX as u64))
+                    .map_err(|e| e.to_string())?;
+                if sources.contains_key(&rel) {
+                    let mut hash = Sha256::new();
+                    let mut buf = [0; 65536];
+                    loop {
+                        let n = input.read(&mut buf).map_err(|e| e.to_string())?;
+                        if n == 0 {
+                            break;
+                        }
+                        z.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+                        hash.update(&buf[..n]);
+                    }
+                    if !rel.starts_with(&format!("media/{:x}.", hash.finalize())) {
+                        return Err(
+                            "Оригинал изменился во время подготовки ветки. Повторите выгрузку."
+                                .into(),
+                        );
+                    }
+                } else {
+                    std::io::copy(&mut input, &mut z).map_err(|e| e.to_string())?;
+                }
             }
-            z.start_file(&rel, opt).map_err(|e| e.to_string())?;
-            let mut input = fs::File::open(src).map_err(|e| e.to_string())?;
-            std::io::copy(&mut input, &mut z).map_err(|e| e.to_string())?;
+            z.finish()
+                .map_err(|e| e.to_string())?
+                .sync_all()
+                .map_err(|e| e.to_string())?;
+            if path.exists() {
+                return Err(
+                    "Файл уже существует. Выберите новое имя, чтобы сохранить предыдущую копию."
+                        .into(),
+                );
+            }
+            fs::rename(&temp, &path).map_err(|e| e.to_string())?;
+            Ok(())
+        })();
+        if let Err(error) = export_result {
+            let _ = fs::remove_file(&temp);
+            return Err(error);
         }
-        z.finish()
-            .map_err(|e| e.to_string())?
-            .sync_all()
-            .map_err(|e| e.to_string())?;
-        if path.exists() {
-            return Err(
-                "Файл уже существует. Выберите новое имя, чтобы сохранить предыдущую копию.".into(),
-            );
-        }
-        fs::rename(temp, &path).map_err(|e| e.to_string())?;
         Ok(
             json!({"path":path,"people":package.data["people"].len(),"media":package.data["media"].len(),"texts":package.data["texts"].len()}),
         )
@@ -1108,6 +1182,11 @@ impl Engine {
         }
         for kind in KINDS {
             p.data.entry(kind.to_string()).or_default();
+        }
+        if rows(&p.data, "media")
+            .any(|m| m.get("folder_id").is_some() || m.get("linked_path").is_some())
+        {
+            return Err("Ветка не может задавать пути к файлам на этом компьютере.".into());
         }
         validate(&p.data)?;
         Ok(p)
@@ -1530,6 +1609,7 @@ impl Engine {
         let mut z = ZipArchive::new(fs::File::open(path).map_err(|e| e.to_string())?)
             .map_err(|e| e.to_string())?;
         let mut total = 0u64;
+        let mut videos = 0u64;
         for m in rows(&package.data, "media") {
             for field in ["file", "thumb"] {
                 let rel = s(m, field);
@@ -1540,6 +1620,18 @@ impl Engine {
                 let mut entry = z
                     .by_name(rel)
                     .map_err(|_| format!("В пакете нет файла {rel}"))?;
+                if field == "file"
+                    && s(m, "kind") == "video"
+                    && media_files::file_mime(&target).starts_with("video/")
+                {
+                    videos = videos.saturating_add(entry.size());
+                    if entry.size() > media_sources::VIDEO_LIMIT || videos > 64 * 1024 * 1024 * 1024
+                    {
+                        return Err("Видеозаписи в ветке превышают допустимый размер".into());
+                    }
+                    self.import_video_stream(&mut entry, &target, s(m, "sha256"))?;
+                    continue;
+                }
                 total += entry.size();
                 if entry.size() > 256 * 1024 * 1024 || total > 2 * 1024 * 1024 * 1024 {
                     return Err("Пакет превышает допустимый размер".into());
@@ -1574,7 +1666,7 @@ impl Engine {
                     public[*k] = json!(rows(&d, k).collect::<Vec<_>>());
                 }
                 Ok(
-                    json!({"data":public,"trash":{"media":rows(&raw,"media").filter(|v|maintenance::trashed(v)).collect::<Vec<_>>(),"texts":rows(&raw,"texts").filter(|v|maintenance::trashed(v)).collect::<Vec<_>>()},"tree_id":self.meta("tree_id"),"title":self.meta("title"),"root":self.root,"history":self.history()?}),
+                    json!({"data":public,"media_folders":rows(&raw,media_sources::FOLDERS).collect::<Vec<_>>(),"trash":{"media":rows(&raw,"media").filter(|v|maintenance::trashed(v)).collect::<Vec<_>>(),"texts":rows(&raw,"texts").filter(|v|maintenance::trashed(v)).collect::<Vec<_>>()},"tree_id":self.meta("tree_id"),"title":self.meta("title"),"root":self.root,"history":self.history()?}),
                 )
             }
             "save" => self.save(&p),
@@ -1594,6 +1686,8 @@ impl Engine {
             "face_tag_batch" => self.face_tag_batch(&p),
             "remove" => self.remove(&p),
             "undo" => self.undo(s(&p, "id")),
+            "add_video_url" => self.add_video_url(&p),
+            "relocate_media_folder" => self.relocate_folder(&p),
             "add_media" => self.add_media(&p),
             "check_media" => self.check_media(&p),
             "scan_media_folder" => self.scan_media_folder(&p),
@@ -1620,15 +1714,44 @@ impl Engine {
                     return Err("Файл уже существует. Выберите новое имя.".into());
                 }
                 let copied =
-                    fs::copy(self.safe_file(s(m, "file"))?, target).map_err(|e| e.to_string())?;
+                    fs::copy(self.file_for_export(&d, m)?, target).map_err(|e| e.to_string())?;
                 Ok(json!({"bytes":copied}))
             }
             "media_data" => {
-                let d = self.data()?;
-                let m = d["media"].get(s(&p, "id")).ok_or("Файл не найден")?;
+                let (d, record) = self.media_record(s(&p, "id"))?;
+                let m = &record;
                 let thumb = p["thumbnail"].as_bool().unwrap_or(false) && !s(m, "thumb").is_empty();
-                let rel = s(m, if thumb { "thumb" } else { "file" });
-                let bytes = fs::read(self.safe_file(rel)?).map_err(|e| e.to_string())?;
+                if s(m, "kind") == "video" || s(m, "mime").starts_with("video/") {
+                    return Err("Используйте видеоплеер для просмотра записи".into());
+                }
+                let path = if thumb {
+                    self.safe_file(s(m, "thumb"))?
+                } else {
+                    self.original(&d, m)?
+                };
+                let mut bytes = Vec::new();
+                fs::File::open(path)
+                    .map_err(|e| e.to_string())?
+                    .take(media_sources::FILE_LIMIT + 1)
+                    .read_to_end(&mut bytes)
+                    .map_err(|e| e.to_string())?;
+                if bytes.len() as u64 > media_sources::FILE_LIMIT {
+                    return Err("Файл слишком большой для просмотра".into());
+                }
+                if !thumb && !s(m, "folder_id").is_empty() && digest(&bytes) != s(m, "sha256") {
+                    return Err(
+                        "Исходная фотография изменилась. Проверьте файл в подключённой папке."
+                            .into(),
+                    );
+                }
+                if !thumb && !s(m, "folder_id").is_empty() && p["thumbnail"] == true {
+                    if let Some(preview) = media_files::make_preview(std::io::Cursor::new(&bytes)) {
+                        return Ok(json!(format!(
+                            "data:image/jpeg;base64,{}",
+                            B64.encode(preview)
+                        )));
+                    }
+                }
                 Ok(json!(format!(
                     "data:{};base64,{}",
                     if thumb { "image/jpeg" } else { s(m, "mime") },

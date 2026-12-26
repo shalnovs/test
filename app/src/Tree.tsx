@@ -7,9 +7,9 @@ import { siblingsAndCousins } from './kinship';
 import { FamilyGraph } from './FamilyGraph';
 import { FamilyTree } from './FamilyTree';
 import { useFamilyView } from './familyView';
-export function Tree() {
+export function Tree({ initialGraph = false }: { initialGraph?: boolean } = {}) {
   const { archive, person, selectedPersonId, selectPerson } = useArchive();
-  const [view, setView] = useFamilyView(archive.tree_id);
+  const [view, setView] = useFamilyView(archive.tree_id, initialGraph ? 'graph' : undefined);
   const FamilyCanvas = view === 'tree' ? FamilyTree : FamilyGraph;
   const [localRoot, setRoot] = useState(
     () => archive.data.people.find((p) => p.external_id === 'I1')?.id || archive.data.people[0]?.id || '',

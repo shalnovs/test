@@ -1,17 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { installNativeClose } from './nativeClose';
 import { useSelectedPerson } from './selectedPerson';
 import {
-  Home,
-  GitBranch,
-  Users,
-  Images,
-  BookOpen,
-  ArrowLeftRight,
-  Library,
-  History,
   FolderOpen,
-  ShieldCheck,
   ArrowUpRight,
   CheckCircle2,
   X,
@@ -19,22 +10,22 @@ import {
   Undo2,
   Leaf,
   Download,
-  CalendarDays,
-  MapPin,
-  CalendarRange,
-  ScanFace,
-  Copy,
-  Files,
+  Library,
+  ShieldCheck,
 } from 'lucide-react';
-import { api, chooseLibrary, clearMedia, fullName, openUrl, plainText, type Archive, type Item } from './api';
+import { Frame, type Reading } from './letopis/Frame';
+import { BookPages, bookPages } from './letopis/Pages';
+import { familyTitle } from './letopis/model';
+import { Publish, usePublication } from './letopis/Publish';
+import { familyEvents } from './eventData';
+import { api, chooseLibrary, clearMedia, openUrl, type Archive } from './api';
 import { AppContext, useArchive } from './context';
-import { Avatar, Empty, MediaImage } from './components';
-import { People, PersonPanel } from './People';
+import { Empty, MediaImage } from './components';
+import { FeaturedPhoto } from './FeaturedPhoto';
+import { People, PersonPanel, PersonForm } from './People';
 import { Tree } from './Tree';
 import { Photos } from './Photos';
 import { PhotoViewer } from './PhotoViewer';
-import { FeaturedPhoto } from './FeaturedPhoto';
-import { useRotatingSelection } from './useRotatingSelection';
 import { Texts } from './Texts';
 import { Exchange } from './Exchange';
 import { Events, EventPanel } from './Events';
@@ -42,30 +33,30 @@ import { FamilyMap } from './FamilyMap';
 import { ArchiveCleanup } from './ArchiveCleanup';
 import { Faces } from './Faces';
 import { RelatedMaterials } from './RelatedMaterials';
-import type { MaterialSelection } from './materials';
-const nav = [
-  ['home', 'Обзор', Home],
-  ['tree', 'Дерево', GitBranch],
-  ['people', 'Люди', Users],
-  ['photos', 'Фотоальбом', Images],
-  ['documents', 'Документы', Files],
-  ['faces', 'Поиск лиц', ScanFace],
-  ['events', 'События', CalendarRange],
-  ['calendar', 'Календарь', CalendarDays],
-  ['map', 'Карта', MapPin],
-  ['texts', 'Тексты', BookOpen],
-  ['sources', 'Источники', Library],
-  ['cleanup', 'Дубли и корзина', Copy],
-  ['exchange', 'Импорт и обмен', ArrowLeftRight],
-  ['history', 'История', History],
-] as const;
-const titles = Object.fromEntries(nav.map(([key, title]) => [key, title]));
+import { isVideo, type MaterialSelection } from './materials';
+import { FullAlbum } from './Album';
+import { VideoViewer } from './Videos';
 export default function App() {
   const [archive, setArchive] = useState<Archive | null>(null);
   const [selectedPersonId, selectPerson] = useSelectedPerson(archive);
+  const publication = usePublication(archive?.tree_id);
+  const [adding, setAdding] = useState(false);
+  const [immersed, immerse] = useState(false);
+  const [theme, setTheme] = useState(() => {
+    try {
+      return Number(localStorage.getItem('letopis-theme')) % 3 || 0;
+    } catch {
+      return 0;
+    }
+  });
+  const bookData = useMemo(
+    () => (archive ? { ...archive.data, events: familyEvents(archive.data) } : null),
+    [archive?.data],
+  );
   const [page, setPage] = useState('home');
   const [personId, setPerson] = useState('');
   const [photoId, setPhoto] = useState('');
+  const [playlist, setPlaylist] = useState<string[]>();
   const [textId, setText] = useState('');
   const [eventId, setEvent] = useState('');
   const [related, setRelated] = useState<MaterialSelection | null>(null);
@@ -88,6 +79,7 @@ export default function App() {
   const navigate = (target: string) => {
     if (!leave()) return;
     window.__archiveDirty = false;
+    immerse(false);
     setPage(target);
     setRelated(null);
     setPerson('');
@@ -115,7 +107,8 @@ export default function App() {
     setPhoto('');
     setPerson(id);
   };
-  const photo = (id: string) => {
+  const photo = (id: string, sequence?: string[]) => {
+    setPlaylist(sequence);
     setRelated(null);
     setEvent('');
     setPerson('');
@@ -170,6 +163,35 @@ export default function App() {
         )}
       </div>
     );
+  const reading: Reading = {
+    title: familyTitle(archive.data.people),
+    current: selectedPersonId,
+    data: bookData!,
+    theme,
+    page,
+    navigate,
+    person,
+    photo,
+    event,
+    text,
+    editor: true,
+    select: selectPerson,
+    feature: (media) => <FeaturedPhoto key={media.id} media={media} />,
+    renderImage: (id, alt, crop) => <MediaImage id={id} alt={alt} crop={crop} />,
+    addPerson: () => setAdding(true),
+    openArchive: switchLibrary,
+    activeLink: !!publication.active,
+    changeTheme: () => {
+      const next = (theme + 1) % 3;
+      setTheme(next);
+      try {
+        localStorage.setItem('letopis-theme', String(next));
+      } catch {}
+    },
+    immersed,
+    immerse,
+  };
+  const openedMedia = archive.data.media.find((m) => m.id === photoId);
   return (
     <AppContext.Provider
       value={{
@@ -179,6 +201,7 @@ export default function App() {
         notify: setToast,
         person,
         photo,
+        playlist,
         text,
         event,
         browse: setRelated,
@@ -188,89 +211,67 @@ export default function App() {
         selectPerson,
       }}
     >
-      <div className="app-shell">
-        <aside className="sidebar">
-          <button className="brand" onClick={() => navigate('home')}>
-            <span className="brand-symbol">
-              <GitBranch size={30} />
-            </span>
-            <span>
-              <strong>Родословная</strong>
-              <small>История вашей семьи</small>
-            </span>
-          </button>
-          <div className="archive-label">
-            <span className="status-dot" />
-            ЛИЧНЫЙ АРХИВ
-          </div>
-          <nav>
-            {nav.map(([key, title, Icon]) => (
-              <button className={page === key ? 'active' : ''} key={key} onClick={() => navigate(key)}>
-                <Icon size={19} />
-                <span>{title}</span>
-                {key === 'people' && <small>{archive.data.people.length}</small>}
-              </button>
-            ))}
-          </nav>
-          <div className="sidebar-bottom">
-            <div className="local-note">
-              <ShieldCheck size={18} />
-              <span>
-                Ваши данные — у вас<small>Архив на этом компьютере</small>
-              </span>
+      <Frame
+        book={reading}
+        workspace={
+          bookPages.includes(page) ? undefined : (
+            <div key={page} className="archive-workspace">
+              <main className={'page page-' + page}>
+                {page === 'graph' ? (
+                  <>
+                    <button className="text-button back-to-book" onClick={() => navigate('tree')}>
+                      ← К древу в летописи
+                    </button>
+                    <Tree key={archive.tree_id} initialGraph />
+                  </>
+                ) : page === 'publish' ? (
+                  <Publish key={archive.tree_id} theme={theme} {...publication} />
+                ) : page === 'directory' ? (
+                  <People />
+                ) : page === 'photos' ? (
+                  <Photos key={`${archive.tree_id}:photos`} />
+                ) : page === 'videos' ? (
+                  <Photos key={archive.tree_id + ':videos'} videos />
+                ) : page === 'allPhotos' || page === 'allVideos' ? (
+                  <FullAlbum key={archive.tree_id + page} videos={page === 'allVideos'} />
+                ) : page === 'documents' ? (
+                  <Photos key={`${archive.tree_id}:documents`} documents />
+                ) : page === 'faces' ? (
+                  <Faces key={archive.tree_id} />
+                ) : page === 'cleanup' ? (
+                  <ArchiveCleanup key={archive.tree_id} />
+                ) : page === 'events' || page === 'calendar' ? (
+                  <Events key={`${archive.tree_id}:${page}`} calendar={page === 'calendar'} />
+                ) : page === 'map' ? (
+                  <FamilyMap key={archive.tree_id} />
+                ) : page === 'texts' ? (
+                  <Texts selected={textId} onSelect={text} />
+                ) : page === 'sources' ? (
+                  <Sources />
+                ) : page === 'exchange' ? (
+                  <Exchange />
+                ) : (
+                  <HistoryPage />
+                )}
+              </main>
             </div>
-            <button onClick={switchLibrary}>
-              <FolderOpen size={17} />
-              Открыть / создать архив
-            </button>
-            <span className="app-version">Родословная 1.9.1 · Локальный архив</span>
-          </div>
-        </aside>
-        <div className="app-main">
-          <header className="topbar">
-            <div>
-              <span>{archive.title}</span>
-              <span className="breadcrumb">/</span>
-              <strong>{titles[page]}</strong>
-            </div>
-            <button className="top-share" onClick={() => navigate('exchange')}>
-              <ArrowLeftRight size={16} />
-              Поделиться историей
-            </button>
-          </header>
-          <main className={'page page-' + page}>
-            {page === 'home' ? (
-              <Overview key={archive.tree_id} />
-            ) : page === 'tree' ? (
-              <Tree key={archive.tree_id} />
-            ) : page === 'people' ? (
-              <People />
-            ) : page === 'photos' ? (
-              <Photos key={`${archive.tree_id}:photos`} />
-            ) : page === 'documents' ? (
-              <Photos key={`${archive.tree_id}:documents`} documents />
-            ) : page === 'faces' ? (
-              <Faces key={archive.tree_id} />
-            ) : page === 'cleanup' ? (
-              <ArchiveCleanup key={archive.tree_id} />
-            ) : page === 'events' || page === 'calendar' ? (
-              <Events key={`${archive.tree_id}:${page}`} calendar={page === 'calendar'} />
-            ) : page === 'map' ? (
-              <FamilyMap key={archive.tree_id} />
-            ) : page === 'texts' ? (
-              <Texts selected={textId} onSelect={text} />
-            ) : page === 'sources' ? (
-              <Sources />
-            ) : page === 'exchange' ? (
-              <Exchange />
-            ) : (
-              <HistoryPage />
-            )}
-          </main>
-        </div>
-      </div>
-      {personId && <PersonPanel key={personId} id={personId} onClose={() => setPerson('')} />}
-      {photoId && <PhotoViewer key={photoId} id={photoId} onClose={() => setPhoto('')} />}
+          )
+        }
+        overlays={
+          <>
+            {adding && <PersonForm onClose={() => setAdding(false)} />}
+            {personId && <PersonPanel key={personId} id={personId} onClose={() => setPerson('')} />}
+          </>
+        }
+      >
+        <BookPages key={archive.tree_id + ':' + page} />
+      </Frame>
+      {openedMedia &&
+        (isVideo(openedMedia) ? (
+          <VideoViewer key={photoId} media={openedMedia} onClose={() => setPhoto('')} />
+        ) : (
+          <PhotoViewer key={photoId} id={photoId} onClose={() => setPhoto('')} />
+        ))}
       {eventId && <EventPanel key={eventId} id={eventId} onClose={() => setEvent('')} />}
       {related && <RelatedMaterials selection={related} onClose={() => setRelated(null)} />}
       {busy && (
@@ -301,134 +302,6 @@ export default function App() {
       )}
     </AppContext.Provider>
   );
-}
-function Overview() {
-  const { archive, navigate, person, photo, text, selectedPersonId } = useArchive();
-  const d = archive.data;
-  const photos = d.media.filter((m) => m.kind === 'photo' && m.thumb);
-  const rotating = useRotatingSelection(photos, d.texts);
-  const featured =
-    d.people.find((p) => p.id === selectedPersonId) ||
-    d.people.find((p) => p.external_id === 'I1') ||
-    d.people[0];
-  const stats = [
-    ['people', 'Люди', d.people.length, Users],
-    ['tree', 'Семейные пары', d.relationships.filter((r) => r.kind === 'partner').length, GitBranch],
-    ['photos', 'Фото и документы', d.media.length, Images],
-    ['texts', 'Тексты и истории', d.texts.length, BookOpen],
-  ] as const;
-  return (
-    <>
-      <div className="overview-hero">
-        <div>
-          <div className="eyebrow">СОХРАНЯЕМ ТО, ЧТО СВЯЗЫВАЕТ</div>
-          <h1>
-            У каждой семьи
-            <br />
-            есть своя история.
-          </h1>
-          <p>
-            Люди, воспоминания и фотографии —<br />в одном пространстве, для будущих поколений.
-          </p>
-          <button className="primary" onClick={() => navigate('tree')}>
-            Открыть семейное дерево
-            <ArrowUpRight size={18} />
-          </button>
-        </div>
-        <div className="hero-art" aria-hidden="true">
-          <div className="art-branch b1" />
-          <div className="art-branch b2" />
-          <div className="art-branch b3" />
-          <div className="art-leaf l1" />
-          <div className="art-leaf l2" />
-          <div className="art-leaf l3" />
-          <div className="art-leaf l4" />
-          <div className="art-ring r1" />
-          <div className="art-ring r2" />
-          <span className="art-caption">Корни. Память. Продолжение.</span>
-        </div>
-      </div>
-      <div className="stats-grid">
-        {stats.map(([key, label, count, Icon]) => (
-          <button key={key} onClick={() => navigate(key)} className="stat-card">
-            <span className="stat-icon">
-              <Icon size={22} />
-            </span>
-            <span>
-              <strong>{count}</strong>
-              <small>{label}</small>
-            </span>
-            <ArrowUpRight size={17} />
-          </button>
-        ))}
-      </div>
-      <div className="overview-columns">
-        <section>
-          <div className="section-title">
-            <h2>Лица семейной истории</h2>
-            <button className="text-button" onClick={() => navigate('photos')}>
-              Весь альбом
-              <ArrowUpRight size={16} />
-            </button>
-          </div>
-          <p className="rotation-caption">Случайные фотографии и истории · обновляются каждую минуту</p>
-          <div className="featured-photos">
-            {rotating.photos.map((m) => (
-              <FeaturedPhoto key={m.id} media={m} />
-            ))}
-          </div>
-          {!photos.length && <Empty>Добавьте первую семейную фотографию.</Empty>}
-          <div className="section-title stories-title">
-            <h2>Из семейных воспоминаний</h2>
-            <button className="text-button" onClick={() => navigate('texts')}>
-              Все тексты
-              <ArrowUpRight size={16} />
-            </button>
-          </div>
-          {rotating.stories.map((t) => (
-            <button className="story-preview" key={t.id} onClick={() => text(t.id)}>
-              <BookOpen size={23} />
-              <div>
-                <h3>{t.title}</h3>
-                <p>{plainText(t.content).slice(0, 160)}…</p>
-              </div>
-              <ArrowUpRight size={17} />
-            </button>
-          ))}
-        </section>
-        <aside>
-          <section className="overview-person">
-            <div className="eyebrow">ЧЕЛОВЕК В ДЕРЕВЕ</div>
-            {featured ? (
-              <>
-                <Avatar p={featured} size="lg" />
-                <h2>{fullName(featured)}</h2>
-                <p>{featured.birth_place || 'Семейная история начинается с человека'}</p>
-                <button onClick={() => person(featured.id)}>
-                  Открыть карточку
-                  <ArrowUpRight size={16} />
-                </button>
-              </>
-            ) : (
-              <button onClick={() => navigate('people')}>Добавить человека</button>
-            )}
-          </section>
-          <section className="share-card">
-            <GitBranch size={30} />
-            <h2>Дерево растёт вместе с вами</h2>
-            <p>Передайте близким свою ветку и объедините семейные открытия.</p>
-            <button className="text-button" onClick={() => navigate('exchange')}>
-              Перейти к обмену
-              <ArrowRightIcon />
-            </button>
-          </section>
-        </aside>
-      </div>
-    </>
-  );
-}
-function ArrowRightIcon() {
-  return <ArrowUpRight size={16} />;
 }
 function Sources() {
   const { archive, photo, run } = useArchive();
@@ -549,4 +422,3 @@ function HistoryPage() {
     </>
   );
 }
-

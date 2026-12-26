@@ -7,6 +7,7 @@ export function MediaImage({
   id,
   thumb = true,
   crop,
+  onUnavailable,
   ...props
 }: {
   id: string;
@@ -15,6 +16,7 @@ export function MediaImage({
   className?: string;
   onLoad?: ReactEventHandler<HTMLImageElement>;
   crop?: Rect;
+  onUnavailable?: (error: string) => void;
 }) {
   const [src, setSrc] = useState('');
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -27,11 +29,16 @@ export function MediaImage({
     if (id)
       mediaUrl(id, thumb)
         .then((s) => live && setSrc(s))
-        .catch(() => live && setError(true));
+        .catch((e) => {
+          if (live) {
+            setError(true);
+            onUnavailable?.(String(e));
+          }
+        });
     return () => {
       live = false;
     };
-  }, [id, thumb]);
+  }, [id, thumb, onUnavailable]);
   return src && crop && size.w ? (
     <svg
       className={props.className || 'portrait-image'}
@@ -46,6 +53,11 @@ export function MediaImage({
     <img
       {...props}
       src={src}
+      onError={() => {
+        setSrc('');
+        setError(true);
+        onUnavailable?.('Не удалось показать изображение. Проверьте формат и доступность оригинала.');
+      }}
       loading={thumb ? 'lazy' : 'eager'}
       onLoad={(e) => {
         setSize({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight });

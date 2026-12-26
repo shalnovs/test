@@ -1,4 +1,5 @@
 import { CalendarDays, Images, MapPin, FileText } from 'lucide-react';
+import { VideoCover } from './Album';
 import { useArchive } from './context';
 import { Empty, MediaImage, Modal } from './components';
 import { dateLabel } from './api';
@@ -12,13 +13,13 @@ export function RelatedMaterials({
   onClose: () => void;
 }) {
   const { archive, event, photo } = useArchive();
-  const { events, photos, documents, linked } = selectMaterials(archive.data, selection);
+  const { events, photos, videos, documents, linked } = selectMaterials(archive.data, selection);
   return (
     <Modal title={selectionTitle(selection)} onClose={onClose} wide>
       <div className="related-materials">
         <p className="related-summary">
           {selection.kind === 'date' ? <CalendarDays size={20} /> : <MapPin size={20} />} {events.length}{' '}
-          событий · {photos.length} фотографий · {documents.length} документов
+          событий · {photos.length} фотографий · {videos.length} видео · {documents.length} документов
         </p>
         {!!events.length && (
           <section>
@@ -83,6 +84,36 @@ export function RelatedMaterials({
             </div>
           </section>
         )}
+        {!!videos.length && (
+          <section>
+            <h3>Видео</h3>
+            <div className="related-photos">
+              {videos.map((m) => (
+                <button
+                  key={m.id}
+                  onClick={() => {
+                    onClose();
+                    photo(
+                      m.id,
+                      videos.map((v) => v.id),
+                    );
+                  }}
+                >
+                  <VideoCover media={m} />
+                  <span>
+                    <strong>{m.title}</strong>
+                    <small>
+                      {mediaDateLabel(m)}
+                      {m.place ? ' · ' + m.place : ''}
+                    </small>
+                    {m.description && <small className="material-description">{m.description}</small>}
+                    {m.comment && <small className="material-description">{m.comment}</small>}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
         {!!documents.length && (
           <section>
             <h3>Документы</h3>
@@ -117,7 +148,7 @@ export function RelatedMaterials({
             </div>
           </section>
         )}
-        {!events.length && !photos.length && !documents.length && (
+        {!events.length && !photos.length && !videos.length && !documents.length && (
           <Empty>
             К этому {selection.kind === 'date' ? 'периоду' : 'месту'} пока не привязаны события и фотографии.
           </Empty>
