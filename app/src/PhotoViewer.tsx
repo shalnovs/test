@@ -24,7 +24,7 @@ import { useArchive } from './context';
 import { Empty, Field, MediaImage, Modal, PersonPicker } from './components';
 import { PhotoHotspots } from './PhotoHotspots';
 import { detectFaces } from './faceDetection';
-import { newRegions, rectangle, rectStyle, validRect, type Point, type Rect } from './photoGeometry';
+import { newRegions, photoTagId, rectangle, rectStyle, validRect, type Point, type Rect } from './photoGeometry';
 import { LocationEditor } from './LocationEditor';
 import { MapCanvas } from './FamilyMap';
 import { eventPoint } from './placeData';
@@ -130,7 +130,7 @@ export function PhotoViewer({ id, onClose }: { id: string; onClose: () => void }
     const existing =
       tags.find((t) => t.id === selected) ||
       (personId ? tags.find((t) => t.person_id === personId && !validRect(t)) : undefined);
-    draftId.current ||= existing?.id || crypto.randomUUID();
+    draftId.current ||= existing?.id || photoTagId();
     const result = await run(async () => {
       await api('save', {
         kind: 'tags',

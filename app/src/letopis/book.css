@@ -9,6 +9,7 @@ body {
 }
 .letopis-shell {
   display: flex;
+  height: 100vh;
   height: 100dvh;
   flex-direction: column;
   isolation: isolate;
@@ -192,6 +193,7 @@ body {
   width: min(22em, 84vw);
   right: 0;
   left: auto;
+  max-height: 60vh;
   max-height: 60dvh;
 }
 .sv #hits .relative {
@@ -230,6 +232,7 @@ body {
 .sv .utilities {
   right: 0;
   min-width: min(92vw, 435px);
+  max-height: calc(100vh - var(--header) - 20px);
   max-height: calc(100dvh - var(--header) - 20px);
 }
 .sv .utilities > div {
@@ -373,6 +376,7 @@ body {
 }
 .sv .book-person {
   width: min(950px, 94vw);
+  max-height: 92vh;
   max-height: 92dvh;
   overflow: auto;
   background: var(--paper);
@@ -395,6 +399,7 @@ body {
 .sv .story {
   white-space: pre-line;
   overflow-wrap: anywhere;
+  max-height: 38vh;
   max-height: 38dvh;
   overflow: auto;
 }
@@ -446,6 +451,7 @@ body {
   width: 92vw;
   background: var(--paper);
   padding: 44px;
+  max-height: 90vh;
   max-height: 90dvh;
   overflow: auto;
   border: 1px solid #bc9359;
@@ -468,6 +474,7 @@ body {
 .sv .reading-article .story-photo {
   display: block;
   max-width: 100%;
+  max-height: 64vh;
   max-height: 64dvh;
   margin: auto;
 }

@@ -16,7 +16,7 @@ const [{ output }] = await build({
       fileName: 'reader',
       cssFileName: 'reader',
     },
-    target: 'es2022',
+    target: ['es2022', 'safari15'],
     write: false,
     cssCodeSplit: false,
     minify: 'esbuild',

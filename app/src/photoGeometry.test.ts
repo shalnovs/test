@@ -1,8 +1,14 @@
 import { describe, it, expect } from 'vitest';
-import { newRegions, rectangle, validRect } from './photoGeometry';
+import { newRegions, photoTagId, rectangle, validRect } from './photoGeometry';
 import { randomSelection } from './useRotatingSelection';
 
 describe('photo regions', () => {
+  it('creates independent tag IDs on WebKit without randomUUID', () => {
+    const browser = { getRandomValues: crypto.getRandomValues.bind(crypto) };
+    const id = photoTagId(browser);
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(photoTagId(browser)).not.toBe(id);
+  });
   it('accepts reverse drags and rejects incomplete or outside coordinates', () => {
     expect(rectangle({ x: 0.8, y: 0.9 }, { x: 0.1, y: 0.2 })).toEqual({
       x: 0.1,

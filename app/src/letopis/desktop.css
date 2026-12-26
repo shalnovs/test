@@ -258,6 +258,7 @@ body :is(input, button, textarea, select):focus-visible {
   inset: 50% auto auto 50%;
   width: min(940px, 94vw);
   height: auto;
+  max-height: 92vh;
   max-height: 92dvh;
   transform: translate(-50%, -50%);
   background: var(--paper);

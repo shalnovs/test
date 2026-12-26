@@ -55,7 +55,7 @@ beforeEach(() => {
   vi.mocked(chooseDirectory).mockResolvedValue('C:/out');
 });
 afterEach(cleanup);
-function wrapper() {
+function wrapper(active: typeof link | null = null) {
   return (
     <AppContext.Provider
       value={{
@@ -71,7 +71,7 @@ function wrapper() {
         notify: vi.fn(),
       }}
     >
-      <Publish active={null} setActive={setActive} theme={0} />
+      <Publish active={active} setActive={setActive} theme={0} />
     </AppContext.Provider>
   );
 }
@@ -126,6 +126,22 @@ it('previews only on loopback, publishes no hidden records, requires explicit LA
   fireEvent.click(screen.getByLabelText(/Я проверил/));
   fireEvent.click(start);
   await waitFor(() => expect(api).toHaveBeenCalledWith('site_start', expect.objectContaining({ lan: true })));
+});
+it('selects the entire link and suggests Command+C when WebKit denies clipboard access', async () => {
+  const old = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+  try {
+    render(wrapper(link));
+    fireEvent.click(screen.getByText('Копировать ссылку'));
+    await screen.findByText(/⌘C на Mac/);
+    const input = screen.getByLabelText('Ссылка для просмотра') as HTMLInputElement;
+    expect(document.activeElement).toBe(input);
+    expect(input.selectionStart).toBe(0);
+    expect(input.selectionEnd).toBe(link.url.length);
+  } finally {
+    if (old) Object.defineProperty(navigator, 'clipboard', old);
+    else Reflect.deleteProperty(navigator, 'clipboard');
+  }
 });
 it('static export has password protection enabled initially and saves only when requested', async () => {
   render(wrapper());

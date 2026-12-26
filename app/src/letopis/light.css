@@ -75,7 +75,7 @@
 .sv #query::placeholder{color:#6d4828;opacity:1}
 .sv .close-search,.sv .mobile-nav{display:none}
 .sv .finder.active .close-search{display:flex}
-.sv .popup{position:absolute;top:calc(100% + 10px);background:var(--paper);box-shadow:0 6px 25px #54220444,0 2px 4px #622c1444,inset 0 0 0 3px #fff1c98c,inset 0 0 0 4px #a8703861;padding:8px;border-radius:6px;border:1px solid var(--tan);overflow:auto;max-height:min(64dvh,550px);z-index:30;color:var(--ink);line-height:1.3}
+.sv .popup{position:absolute;top:calc(100% + 10px);background:var(--paper);box-shadow:0 6px 25px #54220444,0 2px 4px #622c1444,inset 0 0 0 3px #fff1c98c,inset 0 0 0 4px #a8703861;padding:8px;border-radius:6px;border:1px solid var(--tan);overflow:auto;max-height:min(64vh,550px);max-height:min(64dvh,550px);z-index:30;color:var(--ink);line-height:1.3}
 .sv .popup button{justify-content:flex-start;width:100%;min-height:43px;padding:.5em .85em;border-radius:3px}
 .sv .popup button:hover,.sv .popup button[aria-pressed=true]{background:#d5a0584a;color:var(--red)}
 .sv .popup p{font-size:.93em;padding:.85em}
@@ -146,7 +146,7 @@
 .sv.immersive #tree{height:100%}
 .sv.immersive #tree .title-area{padding-top:.15em}
 
-.sv dialog{padding:0;position:fixed;color:var(--ink);background:var(--paper);width:min(930px,94vw);max-width:94vw;max-height:92dvh;border:1px solid #7b3e13;outline:3px double #93542394;outline-offset:-10px;box-shadow:0 16px 65px #270f066b,inset 0 0 35px #94400d36;border-radius:4px;scrollbar-width:thin;scrollbar-color:#9d6538 #eed09f}
+.sv dialog{padding:0;position:fixed;color:var(--ink);background:var(--paper);width:min(930px,94vw);max-width:94vw;max-height:92vh;max-height:92dvh;border:1px solid #7b3e13;outline:3px double #93542394;outline-offset:-10px;box-shadow:0 16px 65px #270f066b,inset 0 0 35px #94400d36;border-radius:4px;scrollbar-width:thin;scrollbar-color:#9d6538 #eed09f}
 .sv dialog[open]{animation:reveal .22s ease-out}
 @keyframes reveal{from{opacity:.5;transform:translateY(8px)}to{opacity:1;transform:none}}
 .sv dialog::backdrop{background:#2a15078a;backdrop-filter:blur(2px)}
@@ -250,7 +250,7 @@
  :root{--header:65px;--block:39px;--pad:16px}
  .sv #top{gap:10px}
  .sv .mobile-nav{display:flex}
- .sv #nav{display:none;position:absolute;z-index:15;top:100%;right:0;width:min(280px,80vw);height:auto;padding:10px;box-shadow:0 6px 18px #4f2f1390;gap:0;background:var(--paper);max-height:calc(100dvh - var(--header));overflow:auto}
+ .sv #nav{display:none;position:absolute;z-index:15;top:100%;right:0;width:min(280px,80vw);height:auto;padding:10px;box-shadow:0 6px 18px #4f2f1390;gap:0;background:var(--paper);max-height:calc(100vh - var(--header));max-height:calc(100dvh - var(--header));overflow:auto}
  .sv #nav.expanded{display:block}
  .sv #nav button{justify-content:flex-start;width:100%;font-size:18px;padding:13px 17px;gap:12px}
  .sv #nav button[aria-current]{background:#ba652e30}

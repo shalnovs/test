@@ -82,6 +82,7 @@ export function Publish({ theme, active, setActive }: { theme: number } & Return
     [limit, setLimit] = useState(24);
   const [filter, search] = useState('');
   const cancel = useRef<AbortController | null>(null);
+  const address = useRef<HTMLInputElement>(null);
   useEffect(() => () => cancel.current?.abort(), []);
   const update = (patch: Partial<Choices>, reset = false) => {
     configure((current) => ({ ...(reset ? limitSettings(current) : current), ...patch }));
@@ -176,6 +177,7 @@ export function Publish({ theme, active, setActive }: { theme: number } & Return
           </div>
           <input
             aria-label="Ссылка для просмотра"
+            ref={address}
             readOnly
             value={active.url}
             onFocus={(e) => e.target.select()}
@@ -192,7 +194,9 @@ export function Publish({ theme, active, setActive }: { theme: number } & Return
                   await navigator.clipboard.writeText(active.url);
                   wasCopied(true);
                 } catch {
-                  setError('Выделите ссылку и скопируйте её сочетанием Ctrl+C.');
+                  address.current?.focus();
+                  address.current?.select();
+                  setError('Ссылка выделена. Для копирования нажмите ⌘C на Mac или Ctrl+C в Windows.');
                 }
               }}
             >
@@ -430,8 +434,8 @@ export function Publish({ theme, active, setActive }: { theme: number } & Return
             ) : target === 'lan' ? (
               <p>
                 Открывайте доступ только в доверенной сети. Для просмотра нужен адрес из программы. По этой
-                ссылке через HTTP книга доступна без пароля. Соединение не шифруется. Если Windows спросит о
-                доступе, выберите частную сеть.
+                ссылке через HTTP книга доступна без пароля. Соединение не шифруется. Если система запросит
+                доступ к сети, разрешайте его только для «Родословной» в своей домашней сети.
               </p>
             ) : (
               <p>

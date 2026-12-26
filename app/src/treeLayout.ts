@@ -1,3 +1,5 @@
+// Dagre constructs graphs with Object.hasOwn, also in the standalone web book.
+import 'core-js/modules/es.object.has-own.js';
 import dagre from '@dagrejs/dagre';
 import type { ArchiveData, Item } from './api';
 import { familySelection, siblingsAndCousins } from './kinship';

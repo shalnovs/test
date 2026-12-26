@@ -57,7 +57,7 @@ test('one offline page, embedded fonts and illustrations, no network or editor',
   assert.equal(html.match(/<script[^>]+src=/g), null);
   assert.ok(!js.includes('Соколовыхъ'));
 });
-function openPage(source) {
+function openPage(source, olderWebKit = false) {
   const errors = [];
   const console = new VirtualConsole();
   console.on('jsdomError', (e) => errors.push(e.message));
@@ -66,6 +66,12 @@ function openPage(source) {
     url: 'https://archive.example.invalid/book/index.html',
     virtualConsole: console,
     beforeParse(win) {
+      if (olderWebKit) {
+        delete win.Object.hasOwn;
+        delete win.Array.prototype.findLast;
+        delete win.Array.prototype.at;
+        delete win.structuredClone;
+      }
       win.TextEncoder = TextEncoder;
       win.TextDecoder = TextDecoder;
       Object.defineProperty(win, 'crypto', { value: webcrypto });
@@ -86,8 +92,8 @@ function openPage(source) {
   }
   return { document, find, errors, close: () => instance.window.close() };
 }
-test('compiled reader opens a profile via the tree without accessing a desktop service', async () => {
-  const page = openPage(html);
+test('compiled reader opens a profile via the tree with early Monterey APIs and no desktop service', async () => {
+  const page = openPage(html, true);
   try {
     const button = await page.find('.cover button.primary');
     button.click();
